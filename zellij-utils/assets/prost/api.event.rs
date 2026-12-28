@@ -2146,6 +2146,8 @@ pub enum PaneFrameStyle {
     Full = 0,
     Titles = 1,
     None = 2,
+    Grid = 3,
+    Tiles = 4,
 }
 impl PaneFrameStyle {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2157,6 +2159,8 @@ impl PaneFrameStyle {
             Self::Full => "Full",
             Self::Titles => "Titles",
             Self::None => "None",
+            Self::Grid => "Grid",
+            Self::Tiles => "Tiles",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2165,6 +2169,8 @@ impl PaneFrameStyle {
             "Full" => Some(Self::Full),
             "Titles" => Some(Self::Titles),
             "None" => Some(Self::None),
+            "Grid" => Some(Self::Grid),
+            "Tiles" => Some(Self::Tiles),
             _ => None,
         }
     }

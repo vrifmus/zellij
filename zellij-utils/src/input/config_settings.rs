@@ -38,6 +38,8 @@ fn pane_frame_style_text(style: &PaneFrameStyle) -> String {
     match style {
         PaneFrameStyle::Full => "full",
         PaneFrameStyle::Titles => "titles",
+        PaneFrameStyle::Grid => "grid",
+        PaneFrameStyle::Tiles => "tiles",
         PaneFrameStyle::None => "none",
     }
     .to_owned()

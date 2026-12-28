@@ -123,6 +123,8 @@ impl FromStr for OnForceClose {
 pub enum PaneFrameStyle {
     Full,
     Titles,
+    Grid,
+    Tiles,
     None,
 }
 
@@ -141,12 +143,23 @@ impl PaneFrameStyle {
         matches!(self, PaneFrameStyle::Titles)
     }
 
+    pub fn draws_grid(&self) -> bool {
+        matches!(self, PaneFrameStyle::Grid)
+    }
+
+    pub fn draws_tiles(&self) -> bool {
+        matches!(self, PaneFrameStyle::Tiles)
+    }
+
     pub fn from_options(options: &Options) -> Self {
         if options.pane_frames == Some(false) {
             return PaneFrameStyle::None;
         }
         match options.pane_frame_style {
             Some(PaneFrameStyle::Full) => PaneFrameStyle::Full,
+            Some(PaneFrameStyle::Titles) => PaneFrameStyle::Titles,
+            Some(PaneFrameStyle::Grid) => PaneFrameStyle::Grid,
+            Some(PaneFrameStyle::Tiles) => PaneFrameStyle::Tiles,
             Some(PaneFrameStyle::None) => PaneFrameStyle::None,
             _ => PaneFrameStyle::Titles,
         }
@@ -159,9 +172,11 @@ impl FromStr for PaneFrameStyle {
         match s.trim().to_lowercase().as_str() {
             "full" => Ok(PaneFrameStyle::Full),
             "titles" => Ok(PaneFrameStyle::Titles),
+            "grid" => Ok(PaneFrameStyle::Grid),
+            "tiles" => Ok(PaneFrameStyle::Tiles),
             "none" => Ok(PaneFrameStyle::None),
             e => Err(format!(
-                "Unknown pane frame style: '{}' (expected 'full', 'titles' or 'none')",
+                "Unknown pane frame style: '{}' (expected 'full', 'titles', 'grid', 'tiles' or 'none')",
                 e
             )
             .into()),

@@ -10,6 +10,8 @@ impl TryFrom<ProtobufPaneFrameStyle> for PaneFrameStyle {
             ProtobufPaneFrameStyle::Full => Ok(PaneFrameStyle::Full),
             ProtobufPaneFrameStyle::Titles => Ok(PaneFrameStyle::Titles),
             ProtobufPaneFrameStyle::None => Ok(PaneFrameStyle::None),
+            ProtobufPaneFrameStyle::Grid => Ok(PaneFrameStyle::Grid),
+            ProtobufPaneFrameStyle::Tiles => Ok(PaneFrameStyle::Tiles),
         }
     }
 }
@@ -21,6 +23,8 @@ impl TryFrom<PaneFrameStyle> for ProtobufPaneFrameStyle {
             PaneFrameStyle::Full => ProtobufPaneFrameStyle::Full,
             PaneFrameStyle::Titles => ProtobufPaneFrameStyle::Titles,
             PaneFrameStyle::None => ProtobufPaneFrameStyle::None,
+            PaneFrameStyle::Grid => ProtobufPaneFrameStyle::Grid,
+            PaneFrameStyle::Tiles => ProtobufPaneFrameStyle::Tiles,
         })
     }
 }
@@ -34,6 +38,8 @@ mod tests {
         for style in [
             PaneFrameStyle::Full,
             PaneFrameStyle::Titles,
+            PaneFrameStyle::Grid,
+            PaneFrameStyle::Tiles,
             PaneFrameStyle::None,
         ] {
             let protobuf: ProtobufPaneFrameStyle = style.try_into().unwrap();

@@ -842,6 +842,8 @@ impl Action {
                 let style = match style {
                     PaneFrameStyle::Full => "full",
                     PaneFrameStyle::Titles => "titles",
+                    PaneFrameStyle::Grid => "grid",
+                    PaneFrameStyle::Tiles => "tiles",
                     PaneFrameStyle::None => "none",
                 };
                 node.push(style);
@@ -4186,6 +4188,8 @@ impl Options {
             match style {
                 PaneFrameStyle::Full => "full",
                 PaneFrameStyle::Titles => "titles",
+                PaneFrameStyle::Grid => "grid",
+                PaneFrameStyle::Tiles => "tiles",
                 PaneFrameStyle::None => "none",
             }
         };
