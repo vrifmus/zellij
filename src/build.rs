@@ -4,7 +4,13 @@ fn main() {
     // default 1 MB main-thread stack.  Increase it to 8 MB to match Linux.
     // Release builds optimize the frame down, so this is only needed for non-release profiles.
     if cfg!(target_os = "windows") && std::env::var("PROFILE").unwrap_or_default() != "release" {
-        println!("cargo:rustc-link-arg=/STACK:8388608");
+        // The MSVC linker accepts `/STACK:size`; the GNU (mingw) linker driver does not and
+        // would treat `/STACK:8388608` as an input file, so use the `--stack` form there.
+        if cfg!(target_env = "gnu") {
+            println!("cargo:rustc-link-arg=-Wl,--stack,8388608");
+        } else {
+            println!("cargo:rustc-link-arg=/STACK:8388608");
+        }
     }
 
     // Embed the application icon and manifest into the Windows executables.
