@@ -924,14 +924,14 @@ impl MouseHandler {
         let pane_frame_style = tab.pane_frame_style; // Copy, read before borrowing panes
         let pane = Self::get_pane_at(tab, position, false).ok()??;
 
-        // in the Tiles style the borders between panes are shared: a single border column
+        // in the Grid style the borders between panes are shared: a single border column
         // or row belongs to the geometry of the pane on one side only, so the neighbor on
         // the other side would never see the press as a frame press and could not resize
         // the boundary. The shared border (and the first content column/row next to it, as
         // in the Full style where both neighbors own their frame columns) is therefore
         // treated as a frame for both neighbors
         let pane_offset = pane.get_content_offset();
-        let tiles_shared_frame = pane_frame_style.draws_tiles()
+        let grid_shared_frame = pane_frame_style.draws_grid()
             && ((pane_offset.left == 0
                 && (position.column() == pane.x()
                     || position.column() == pane.x().saturating_sub(1)))
@@ -939,7 +939,7 @@ impl MouseHandler {
                     && (position.line() == pane.y() as isize
                         || position.line() == pane.y() as isize - 1)));
         let on_frame = !is_hidden_stack_list_member
-            && (pane.position_is_on_frame(position) || tiles_shared_frame);
+            && (pane.position_is_on_frame(position) || grid_shared_frame);
         let frame_intercepted = on_frame
             && event.event_type == MouseEventType::Press
             && pane.position_is_on_pin_button(position, client_id);

@@ -123,8 +123,8 @@ impl FromStr for OnForceClose {
 pub enum PaneFrameStyle {
     Full,
     Titles,
-    Grid,
     Tiles,
+    Grid,
     None,
 }
 
@@ -143,12 +143,12 @@ impl PaneFrameStyle {
         matches!(self, PaneFrameStyle::Titles)
     }
 
-    pub fn draws_grid(&self) -> bool {
-        matches!(self, PaneFrameStyle::Grid)
-    }
-
     pub fn draws_tiles(&self) -> bool {
         matches!(self, PaneFrameStyle::Tiles)
+    }
+
+    pub fn draws_grid(&self) -> bool {
+        matches!(self, PaneFrameStyle::Grid)
     }
 
     pub fn from_options(options: &Options) -> Self {
@@ -158,8 +158,8 @@ impl PaneFrameStyle {
         match options.pane_frame_style {
             Some(PaneFrameStyle::Full) => PaneFrameStyle::Full,
             Some(PaneFrameStyle::Titles) => PaneFrameStyle::Titles,
-            Some(PaneFrameStyle::Grid) => PaneFrameStyle::Grid,
             Some(PaneFrameStyle::Tiles) => PaneFrameStyle::Tiles,
+            Some(PaneFrameStyle::Grid) => PaneFrameStyle::Grid,
             Some(PaneFrameStyle::None) => PaneFrameStyle::None,
             _ => PaneFrameStyle::Titles,
         }

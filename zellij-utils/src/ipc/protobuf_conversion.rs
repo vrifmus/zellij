@@ -1267,8 +1267,8 @@ impl From<crate::input::options::Options>
             pane_frame_style: options.pane_frame_style.map(|s| match s {
                 crate::input::options::PaneFrameStyle::Full => "full".to_owned(),
                 crate::input::options::PaneFrameStyle::Titles => "titles".to_owned(),
-                crate::input::options::PaneFrameStyle::Grid => "grid".to_owned(),
                 crate::input::options::PaneFrameStyle::Tiles => "tiles".to_owned(),
+                crate::input::options::PaneFrameStyle::Grid => "grid".to_owned(),
                 crate::input::options::PaneFrameStyle::None => "none".to_owned(),
             }),
             nested_session_handling: options.nested_session_handling.map(|n| {
@@ -1872,8 +1872,8 @@ impl From<crate::input::actions::Action>
                 let style = match style {
                     crate::input::options::PaneFrameStyle::Full => "full",
                     crate::input::options::PaneFrameStyle::Titles => "titles",
-                    crate::input::options::PaneFrameStyle::Grid => "grid",
                     crate::input::options::PaneFrameStyle::Tiles => "tiles",
+                    crate::input::options::PaneFrameStyle::Grid => "grid",
                     crate::input::options::PaneFrameStyle::None => "none",
                 };
                 ActionType::SetPaneFrameStyle(SetPaneFrameStyleAction {

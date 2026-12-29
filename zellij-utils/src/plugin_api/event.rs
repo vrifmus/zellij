@@ -3989,8 +3989,8 @@ impl Into<ProtobufPaneFrameStyle> for crate::input::options::PaneFrameStyle {
         match self {
             crate::input::options::PaneFrameStyle::Full => ProtobufPaneFrameStyle::Full,
             crate::input::options::PaneFrameStyle::Titles => ProtobufPaneFrameStyle::Titles,
-            crate::input::options::PaneFrameStyle::Grid => ProtobufPaneFrameStyle::Grid,
             crate::input::options::PaneFrameStyle::Tiles => ProtobufPaneFrameStyle::Tiles,
+            crate::input::options::PaneFrameStyle::Grid => ProtobufPaneFrameStyle::Grid,
             crate::input::options::PaneFrameStyle::None => ProtobufPaneFrameStyle::None,
         }
     }
@@ -4001,8 +4001,8 @@ impl Into<crate::input::options::PaneFrameStyle> for ProtobufPaneFrameStyle {
         match self {
             ProtobufPaneFrameStyle::Full => crate::input::options::PaneFrameStyle::Full,
             ProtobufPaneFrameStyle::Titles => crate::input::options::PaneFrameStyle::Titles,
-            ProtobufPaneFrameStyle::Grid => crate::input::options::PaneFrameStyle::Grid,
             ProtobufPaneFrameStyle::Tiles => crate::input::options::PaneFrameStyle::Tiles,
+            ProtobufPaneFrameStyle::Grid => crate::input::options::PaneFrameStyle::Grid,
             ProtobufPaneFrameStyle::None => crate::input::options::PaneFrameStyle::None,
         }
     }

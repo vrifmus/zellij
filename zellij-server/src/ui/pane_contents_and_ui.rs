@@ -3,7 +3,7 @@ use crate::panes::terminal_character::AnsiCode;
 use crate::panes::PaneId;
 use crate::tab::Pane;
 use crate::ui::boundaries::Boundaries;
-use crate::ui::pane_boundaries_frame::{FrameParams, StackListEntry, TilesTitleInfo};
+use crate::ui::pane_boundaries_frame::{FrameParams, GridTitleInfo, StackListEntry};
 use crate::ClientId;
 use std::collections::{HashMap, HashSet};
 use zellij_utils::data::{client_slot_to_colors, BorderStyle, InputMode, PaletteColor, Style};
@@ -46,7 +46,7 @@ pub struct PaneContentsAndUi<'a> {
     mouse_hover_tips: bool,
     dimmed_for_clients: HashSet<ClientId>,
     live_views: Option<crate::pane_mirror::SharedLiveViews>,
-    tiles_title: Option<TilesTitleInfo>,
+    grid_title: Option<GridTitleInfo>,
 }
 
 impl<'a> PaneContentsAndUi<'a> {
@@ -112,7 +112,7 @@ impl<'a> PaneContentsAndUi<'a> {
             mouse_hover_tips,
             dimmed_for_clients,
             live_views: None,
-            tiles_title: None,
+            grid_title: None,
         }
     }
     pub fn set_stacked_render_override(&mut self, stacked: bool) {
@@ -169,8 +169,8 @@ impl<'a> PaneContentsAndUi<'a> {
     pub fn set_blank_title(&mut self, blank_title: bool) {
         self.blank_title = blank_title;
     }
-    pub fn set_tiles_title(&mut self, tiles_title: Option<TilesTitleInfo>) {
-        self.tiles_title = tiles_title;
+    pub fn set_grid_title(&mut self, grid_title: Option<GridTitleInfo>) {
+        self.grid_title = grid_title;
     }
     pub fn set_stack_list_entry(
         &mut self,
@@ -459,7 +459,7 @@ impl<'a> PaneContentsAndUi<'a> {
                 mouse_hover_tips: self.mouse_hover_tips,
                 dimmed: frame_is_dimmed,
                 guest_choice_indicator,
-                tiles_title: self.tiles_title,
+                grid_title: self.grid_title,
             }
         } else {
             FrameParams {
@@ -494,7 +494,7 @@ impl<'a> PaneContentsAndUi<'a> {
                 mouse_hover_tips: self.mouse_hover_tips,
                 dimmed: frame_is_dimmed,
                 guest_choice_indicator,
-                tiles_title: self.tiles_title,
+                grid_title: self.grid_title,
             }
         };
 

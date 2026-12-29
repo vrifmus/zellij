@@ -1525,7 +1525,7 @@ pub enum CliAction {
         )]
         pane_id: Option<String>,
     },
-    /// Switch every tab to the next pane frame style: full, then titles, then grid, then tiles,
+    /// Switch every tab to the next pane frame style: full, then titles, then tiles, then grid,
     /// then none
     TogglePaneFrames,
     /// Switch the focused stack between showing its titles in a column (vertical) and in a row
@@ -1540,8 +1540,8 @@ pub enum CliAction {
         pane_id: Option<String>,
     },
     /// Set the pane frame style of every tab: full (a frame around each pane), titles (a title
-    /// above each pane), grid (a frame around each pane, neighbouring frames do not merge),
-    /// tiles (shared borders between panes, titles in the shared top border) or none
+    /// above each pane), tiles (a frame around each pane, neighbouring frames do not merge),
+    /// grid (shared borders between panes, titles in the shared top border) or none
     SetPaneFrameStyle {
         #[clap(value_enum, value_parser)]
         style: PaneFrameStyle,

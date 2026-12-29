@@ -12938,9 +12938,9 @@ pub(crate) fn screen_thread_main(
             ) => {
                 screen.pane_frame_style = match screen.pane_frame_style {
                     PaneFrameStyle::Full => PaneFrameStyle::Titles,
-                    PaneFrameStyle::Titles => PaneFrameStyle::Grid,
-                    PaneFrameStyle::Grid => PaneFrameStyle::Tiles,
-                    PaneFrameStyle::Tiles => PaneFrameStyle::None,
+                    PaneFrameStyle::Titles => PaneFrameStyle::Tiles,
+                    PaneFrameStyle::Tiles => PaneFrameStyle::Grid,
+                    PaneFrameStyle::Grid => PaneFrameStyle::None,
                     PaneFrameStyle::None => PaneFrameStyle::Full,
                 };
                 for tab in screen.tabs.values_mut() {

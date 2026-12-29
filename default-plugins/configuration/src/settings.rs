@@ -352,7 +352,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         SettingKey::PaneFrameStyle => info(
             "Pane frame style",
             "How much of each pane frame to draw",
-            Choice(&["full", "titles", "grid", "tiles", "none"]),
+            Choice(&["full", "titles", "tiles", "grid", "none"]),
             "titles",
             Everyone,
         ),

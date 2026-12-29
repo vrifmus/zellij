@@ -476,12 +476,12 @@ pub struct Coordinates {
     y: usize,
 }
 
-// ─── Tiles pane frame style ───────────────────────────────────────────────────
+// ─── Grid pane frame style ───────────────────────────────────────────────────
 //
-// The Tiles style draws a shared single-line border system around the whole tiled
+// The Grid style draws a shared single-line border system around the whole tiled
 // area: an outer frame at the viewport edges, shared borders between neighboring
 // panes and junction nodes (┬ ┴ ├ ┤ ┼) where borders meet. Pane titles are drawn
-// inside the top border row of each pane (see `TilesTitleInfo` in
+// inside the top border row of each pane (see `GridTitleInfo` in
 // `pane_boundaries_frame.rs`); this grid provides the glyphs for the border cells
 // and for the left/right edge glyphs of the title line.
 
@@ -592,7 +592,7 @@ impl TilesBorderCell {
     }
 }
 
-/// The top border row of a pane in Tiles mode; the pane title line is drawn on this
+/// The top border row of a pane in Grid mode; the pane title line is drawn on this
 /// row and the grid skips these cells when rendering border characters.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TilesTitleSpan {
@@ -601,14 +601,14 @@ pub struct TilesTitleSpan {
     pub end_col: usize, // inclusive
 }
 
-pub struct TilesBorderGrid {
+pub struct GridBorderGrid {
     viewport: Viewport,
     fallback_line_style: LineStyle,
     cells: HashMap<(usize, usize), TilesBorderCell>, // (row, col)
     title_spans: Vec<TilesTitleSpan>,
 }
 
-impl TilesBorderGrid {
+impl GridBorderGrid {
     pub fn new(viewport: Viewport, fallback_line_style: LineStyle) -> Self {
         Self {
             viewport,
