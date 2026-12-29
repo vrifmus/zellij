@@ -1,9 +1,10 @@
-use zellij_utils::pane_size::{Offset, Viewport};
+use zellij_utils::pane_size::{Offset, PaneGeom, Viewport};
 
 use crate::output::CharacterChunk;
 use crate::panes::terminal_character::{TerminalCharacter, EMPTY_TERMINAL_CHARACTER, RESET_STYLES};
+use crate::panes::PaneId;
 use crate::tab::Pane;
-use crate::ui::border_glyphs::remap_light_glyph;
+use crate::ui::border_glyphs::{corner, remap_light_glyph, Corner};
 use std::collections::HashMap;
 use zellij_utils::errors::prelude::*;
 use zellij_utils::{
@@ -473,6 +474,304 @@ fn combine_symbols(
 pub struct Coordinates {
     x: usize,
     y: usize,
+}
+
+// ─── Tiles pane frame style ───────────────────────────────────────────────────
+//
+// The Tiles style draws a shared single-line border system around the whole tiled
+// area: an outer frame at the viewport edges, shared borders between neighboring
+// panes and junction nodes (┬ ┴ ├ ┤ ┼) where borders meet. Pane titles are drawn
+// inside the top border row of each pane (see `TilesTitleInfo` in
+// `pane_boundaries_frame.rs`); this grid provides the glyphs for the border cells
+// and for the left/right edge glyphs of the title line.
+
+const TILE_ARM_LEFT: u8 = 1;
+const TILE_ARM_RIGHT: u8 = 2;
+const TILE_ARM_UP: u8 = 4;
+const TILE_ARM_DOWN: u8 = 8;
+// arm combinations as single values (match patterns match whole values, not bits)
+const TILE_ARMS_HORIZONTAL: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT;
+const TILE_ARMS_VERTICAL: u8 = TILE_ARM_UP | TILE_ARM_DOWN;
+const TILE_ARMS_TOP_LEFT: u8 = TILE_ARM_RIGHT | TILE_ARM_DOWN;
+const TILE_ARMS_TOP_RIGHT: u8 = TILE_ARM_LEFT | TILE_ARM_DOWN;
+const TILE_ARMS_BOTTOM_LEFT: u8 = TILE_ARM_RIGHT | TILE_ARM_UP;
+const TILE_ARMS_BOTTOM_RIGHT: u8 = TILE_ARM_LEFT | TILE_ARM_UP;
+const TILE_ARMS_T_DOWN: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT | TILE_ARM_DOWN;
+const TILE_ARMS_T_UP: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT | TILE_ARM_UP;
+const TILE_ARMS_T_RIGHT: u8 = TILE_ARM_UP | TILE_ARM_DOWN | TILE_ARM_RIGHT;
+const TILE_ARMS_T_LEFT: u8 = TILE_ARM_UP | TILE_ARM_DOWN | TILE_ARM_LEFT;
+const TILE_ARMS_CROSS: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT | TILE_ARM_UP | TILE_ARM_DOWN;
+
+#[derive(Debug, Clone, Default)]
+struct TilesBorderCell {
+    horizontal: bool,
+    vertical: bool,
+    // a cell can be covered by more than one side (e.g. the bottom border of the pane
+    // above and the top border of the pane below it in a stack); conflicting styles
+    // fall back to the ambient line style, as in `combine_symbols`
+    horizontal_style: Option<LineStyle>,
+    vertical_style: Option<LineStyle>,
+    rounded: bool,
+    contributors: Vec<PaneId>, // panes whose border covers this cell, in pane order
+}
+
+impl TilesBorderCell {
+    fn add_horizontal(&mut self, style: LineStyle) {
+        self.horizontal = true;
+        self.horizontal_style = match self.horizontal_style {
+            Some(current_style) if current_style == style => Some(current_style),
+            Some(_) => None,
+            None => Some(style),
+        };
+    }
+    fn add_vertical(&mut self, style: LineStyle) {
+        self.vertical = true;
+        self.vertical_style = match self.vertical_style {
+            Some(current_style) if current_style == style => Some(current_style),
+            Some(_) => None,
+            None => Some(style),
+        };
+    }
+    fn set_rounded(&mut self, rounded: bool) {
+        self.rounded |= rounded;
+    }
+    fn add_contributor(&mut self, pane_id: PaneId) {
+        if !self.contributors.contains(&pane_id) {
+            self.contributors.push(pane_id);
+        }
+    }
+    fn glyph(&self, fallback_line_style: LineStyle, arms: u8) -> &'static str {
+        let horizontal_style = self.horizontal_style.unwrap_or(fallback_line_style);
+        let vertical_style = self.vertical_style.unwrap_or(fallback_line_style);
+        // junction glyphs have no dedicated mixed-weight variants, so a junction where
+        // the horizontal and vertical arms have conflicting styles falls back to the
+        // ambient style (as `combine_symbols` does for `BoundarySymbol` line styles)
+        let junction_style = match (self.horizontal_style, self.vertical_style) {
+            (Some(horizontal_style), Some(vertical_style))
+                if horizontal_style == vertical_style =>
+            {
+                horizontal_style
+            },
+            _ => fallback_line_style,
+        };
+        match arms {
+            TILE_ARMS_HORIZONTAL => remap_light_glyph(boundary_type::HORIZONTAL, horizontal_style),
+            TILE_ARMS_VERTICAL => remap_light_glyph(boundary_type::VERTICAL, vertical_style),
+            TILE_ARMS_TOP_LEFT => corner(
+                Corner::TopLeft,
+                horizontal_style,
+                vertical_style,
+                self.rounded,
+            ),
+            TILE_ARMS_TOP_RIGHT => corner(
+                Corner::TopRight,
+                horizontal_style,
+                vertical_style,
+                self.rounded,
+            ),
+            TILE_ARMS_BOTTOM_LEFT => corner(
+                Corner::BottomLeft,
+                horizontal_style,
+                vertical_style,
+                self.rounded,
+            ),
+            TILE_ARMS_BOTTOM_RIGHT => corner(
+                Corner::BottomRight,
+                horizontal_style,
+                vertical_style,
+                self.rounded,
+            ),
+            TILE_ARMS_T_DOWN => remap_light_glyph(boundary_type::HORIZONTAL_DOWN, junction_style),
+            TILE_ARMS_T_UP => remap_light_glyph(boundary_type::HORIZONTAL_UP, junction_style),
+            TILE_ARMS_T_RIGHT => remap_light_glyph(boundary_type::VERTICAL_RIGHT, junction_style),
+            TILE_ARMS_T_LEFT => remap_light_glyph(boundary_type::VERTICAL_LEFT, junction_style),
+            TILE_ARMS_CROSS => remap_light_glyph(boundary_type::CROSS, junction_style),
+            // degenerate single-arm or empty cells: render the ambient straight run
+            _ => remap_light_glyph(boundary_type::HORIZONTAL, horizontal_style),
+        }
+    }
+}
+
+/// The top border row of a pane in Tiles mode; the pane title line is drawn on this
+/// row and the grid skips these cells when rendering border characters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TilesTitleSpan {
+    pub row: usize,
+    pub start_col: usize,
+    pub end_col: usize, // inclusive
+}
+
+pub struct TilesBorderGrid {
+    viewport: Viewport,
+    fallback_line_style: LineStyle,
+    cells: HashMap<(usize, usize), TilesBorderCell>, // (row, col)
+    title_spans: Vec<TilesTitleSpan>,
+}
+
+impl TilesBorderGrid {
+    pub fn new(viewport: Viewport, fallback_line_style: LineStyle) -> Self {
+        Self {
+            viewport,
+            fallback_line_style,
+            cells: HashMap::new(),
+            title_spans: vec![],
+        }
+    }
+    /// Adds the four borders of a pane to the grid.
+    ///
+    /// `stacked_under` panes (one-liner panes under a flexible pane in a stack) are
+    /// rendered one row above their geometry (their content offset is absorbed by the
+    /// flexible pane above), so their whole border rectangle is shifted up accordingly.
+    pub fn add_pane(
+        &mut self,
+        pane_id: PaneId,
+        geom: PaneGeom,
+        border_style: BorderStyle,
+        stacked_under: bool,
+        content_offset_bottom: usize,
+    ) {
+        let cols = geom.cols.as_usize();
+        let rows = geom.rows.as_usize();
+        if cols == 0 || rows == 0 {
+            return;
+        }
+        let visual_y = if stacked_under {
+            geom.y.saturating_sub(content_offset_bottom)
+        } else {
+            geom.y
+        };
+        // the top border row carries the pane title: for panes at the top edge of the
+        // viewport it is the outer frame row (the pane's own first row), for other panes
+        // it is the shared border row above them (the last row of the pane above)
+        let top_row = if stacked_under || visual_y <= self.viewport.y {
+            visual_y
+        } else {
+            visual_y - 1
+        };
+        let bottom_row = visual_y + rows - 1;
+        // the left border column is the outer frame column for panes at the left edge of
+        // the viewport, otherwise the shared border column to the left of the pane (the
+        // last column reserved by the pane on the left)
+        let left_col = if geom.x <= self.viewport.x {
+            geom.x
+        } else {
+            geom.x - 1
+        };
+        let right_col = geom.x + cols - 1;
+        for col in left_col..=right_col {
+            let top_cell = self.cells.entry((top_row, col)).or_default();
+            top_cell.add_horizontal(border_style.top);
+            top_cell.set_rounded(border_style.rounded_corners);
+            top_cell.add_contributor(pane_id);
+            let bottom_cell = self.cells.entry((bottom_row, col)).or_default();
+            bottom_cell.add_horizontal(border_style.bottom);
+            bottom_cell.set_rounded(border_style.rounded_corners);
+            bottom_cell.add_contributor(pane_id);
+        }
+        for row in top_row..=bottom_row {
+            let left_cell = self.cells.entry((row, left_col)).or_default();
+            left_cell.add_vertical(border_style.left);
+            left_cell.set_rounded(border_style.rounded_corners);
+            left_cell.add_contributor(pane_id);
+            let right_cell = self.cells.entry((row, right_col)).or_default();
+            right_cell.add_vertical(border_style.right);
+            right_cell.set_rounded(border_style.rounded_corners);
+            right_cell.add_contributor(pane_id);
+        }
+        self.title_spans.push(TilesTitleSpan {
+            row: top_row,
+            start_col: left_col,
+            end_col: right_col,
+        });
+    }
+    /// The border glyph for the cell at (row, col), resolved from the arms of the
+    /// borders meeting there. Used for the left/right edge glyphs of pane title lines.
+    pub fn glyph_at(&self, row: usize, col: usize) -> &'static str {
+        match self.cells.get(&(row, col)) {
+            Some(cell) => cell.glyph(self.fallback_line_style, self.arms_at(row, col)),
+            None => remap_light_glyph(boundary_type::HORIZONTAL, self.fallback_line_style),
+        }
+    }
+    fn arms_at(&self, row: usize, col: usize) -> u8 {
+        let mut arms = 0u8;
+        if col
+            .checked_sub(1)
+            .and_then(|col| self.cells.get(&(row, col)))
+            .is_some_and(|cell| cell.horizontal)
+        {
+            arms |= TILE_ARM_LEFT;
+        }
+        if self
+            .cells
+            .get(&(row, col + 1))
+            .is_some_and(|cell| cell.horizontal)
+        {
+            arms |= TILE_ARM_RIGHT;
+        }
+        if row
+            .checked_sub(1)
+            .and_then(|row| self.cells.get(&(row, col)))
+            .is_some_and(|cell| cell.vertical)
+        {
+            arms |= TILE_ARM_UP;
+        }
+        if self
+            .cells
+            .get(&(row + 1, col))
+            .is_some_and(|cell| cell.vertical)
+        {
+            arms |= TILE_ARM_DOWN;
+        }
+        arms
+    }
+    /// Renders the border cells not covered by pane title lines. `pane_colors` maps
+    /// each pane to its frame color and precedence for the client the grid is rendered
+    /// for; cells shared by several panes take the color of the pane with the highest
+    /// precedence (ties go to the pane added first, as in `combine_symbols`).
+    pub fn render(
+        &self,
+        pane_colors: &HashMap<PaneId, Option<(PaletteColor, usize)>>,
+    ) -> Vec<CharacterChunk> {
+        let mut character_chunks = vec![];
+        for (&(row, col), cell) in &self.cells {
+            let in_title_span = self
+                .title_spans
+                .iter()
+                .any(|span| span.row == row && col >= span.start_col && col <= span.end_col);
+            let arms = self.arms_at(row, col);
+            // title lines fill their span with a uniform horizontal run; a border cell
+            // inside a title span is drawn by the grid only when a vertical border passes
+            // through it (a junction node such as ┬ or ┴), so that the junction is not
+            // erased by the title fill
+            if in_title_span && arms & (TILE_ARM_UP | TILE_ARM_DOWN) == 0 {
+                continue;
+            }
+            let glyph = cell.glyph(self.fallback_line_style, arms);
+            let mut best_color: Option<(PaletteColor, usize)> = None;
+            for contributor in &cell.contributors {
+                if let Some(Some((color, color_precedence))) = pane_colors.get(contributor) {
+                    let color_precedence = *color_precedence;
+                    if best_color.map_or(true, |(_best_color, best_precedence)| {
+                        color_precedence > best_precedence
+                    }) {
+                        best_color = Some((*color, color_precedence));
+                    }
+                }
+            }
+            let terminal_character = if let Some(glyph_character) = glyph.chars().next() {
+                TerminalCharacter::new_singlewidth_styled(
+                    glyph_character,
+                    RESET_STYLES
+                        .foreground(best_color.map(|(color, _color)| color.into()))
+                        .into(),
+                )
+            } else {
+                EMPTY_TERMINAL_CHARACTER
+            };
+            character_chunks.push(CharacterChunk::new(vec![terminal_character], col, row));
+        }
+        character_chunks
+    }
 }
 
 impl Coordinates {

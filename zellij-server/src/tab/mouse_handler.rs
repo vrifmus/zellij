@@ -921,9 +921,25 @@ impl MouseHandler {
         let is_floating = tab.floating_panes.panes_contain(&pane_id);
         let is_hidden_stack_list_member = tab.pane_is_hidden_stack_list_member(&pane_id);
         let on_stack_titles = tab.position_is_on_stack_list_titles(pane_id, position);
+        let pane_frame_style = tab.pane_frame_style; // Copy, read before borrowing panes
         let pane = Self::get_pane_at(tab, position, false).ok()??;
 
-        let on_frame = !is_hidden_stack_list_member && pane.position_is_on_frame(position);
+        // in the Tiles style the borders between panes are shared: a single border column
+        // or row belongs to the geometry of the pane on one side only, so the neighbor on
+        // the other side would never see the press as a frame press and could not resize
+        // the boundary. The shared border (and the first content column/row next to it, as
+        // in the Full style where both neighbors own their frame columns) is therefore
+        // treated as a frame for both neighbors
+        let pane_offset = pane.get_content_offset();
+        let tiles_shared_frame = pane_frame_style.draws_tiles()
+            && ((pane_offset.left == 0
+                && (position.column() == pane.x()
+                    || position.column() == pane.x().saturating_sub(1)))
+                || (pane_offset.top == 0
+                    && (position.line() == pane.y() as isize
+                        || position.line() == pane.y() as isize - 1)));
+        let on_frame = !is_hidden_stack_list_member
+            && (pane.position_is_on_frame(position) || tiles_shared_frame);
         let frame_intercepted = on_frame
             && event.event_type == MouseEventType::Press
             && pane.position_is_on_pin_button(position, client_id);

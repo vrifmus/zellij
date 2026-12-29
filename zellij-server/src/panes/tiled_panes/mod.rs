@@ -23,7 +23,8 @@ use crate::{
     plugins::PluginInstruction,
     tab::{pane_info_for_pane, pane_rect_for_pane, Pane, MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH},
     thread_bus::ThreadSenders,
-    ui::boundaries::Boundaries,
+    ui::boundaries::{Boundaries, TilesBorderGrid},
+    ui::pane_boundaries_frame::TilesTitleInfo,
     ui::pane_contents_and_ui::PaneContentsAndUi,
     ClientId,
 };
@@ -32,8 +33,8 @@ use panes_to_hide::PanesToHide;
 use stacked_panes::StackedPanes;
 use zellij_utils::{
     data::{
-        BorderStyle, BorderStyleOverride, Direction, InputMode, LineStyle, ModeInfo, PaneInfo,
-        Resize, ResizeStrategy, Style, Styling,
+        BorderStyle, BorderStyleOverride, Direction, InputMode, LineStyle, ModeInfo, PaletteColor,
+        PaneInfo, Resize, ResizeStrategy, Style, Styling,
     },
     errors::prelude::*,
     input::{
@@ -668,6 +669,7 @@ impl TiledPanes {
         self.pane_frame_style = pane_frame_style;
         let draws_full_frames = pane_frame_style.draws_full_frames();
         let draws_titles = pane_frame_style.draws_titles();
+        let draws_tiles = pane_frame_style.draws_tiles();
         let single_selectable_tiled_pane = self
             .panes
             .values()
@@ -714,6 +716,16 @@ impl TiledPanes {
                         left: 1,
                         right: 1,
                     });
+                } else if draws_tiles && !pane.borderless() {
+                    let position_and_size = pane.current_geom();
+                    let is_at_top_edge = position_and_size.y <= pane_viewport.y;
+                    let is_at_left_edge = position_and_size.x <= pane_viewport.x;
+                    pane.set_content_offset(Offset {
+                        top: reserved_rows + if is_at_top_edge { 1 } else { 0 },
+                        bottom: 1,
+                        left: if is_at_left_edge { 1 } else { 0 },
+                        right: 1,
+                    });
                 } else {
                     let position_and_size = pane.current_geom();
                     let (pane_columns_offset, pane_rows_offset) =
@@ -730,6 +742,28 @@ impl TiledPanes {
                 pane.set_content_offset(Offset::frame(1));
             } else if draws_full_frames && pane.borderless() {
                 pane.set_content_offset(Offset::default());
+            } else if draws_tiles
+                && !pane.borderless()
+                && !(matches!(pane.pid(), PaneId::Plugin(_))
+                    && pane.current_geom().x == 0
+                    && pane.current_geom().cols.as_usize() == pane_viewport.cols)
+            {
+                // Tiles: the pane title is drawn inside the shared top border row and the
+                // borders between panes are drawn by `TilesBorderGrid`, so the content is
+                // inset by the border rows/columns around the pane: a title row at the top
+                // (the pane's own first row if it is at the top edge of the viewport, the
+                // shared border row above otherwise), a reserved border row at the bottom
+                // (shared with the pane below or the outer frame) and a reserved border
+                // column on the right (shared with the pane to the right or the outer frame)
+                let position_and_size = pane.current_geom();
+                let is_at_top_edge = position_and_size.y <= pane_viewport.y;
+                let is_at_left_edge = position_and_size.x <= pane_viewport.x;
+                pane.set_content_offset(Offset {
+                    top: if is_at_top_edge { 1 } else { 0 },
+                    bottom: 1,
+                    left: if is_at_left_edge { 1 } else { 0 },
+                    right: 1,
+                });
             } else if !is_inside_viewport(pane_viewport, pane) {
                 pane.set_content_offset(Offset::default());
             } else {
@@ -1291,6 +1325,83 @@ impl TiledPanes {
             .filter(|(_, p)| p.selectable() && !p.borderless())
             .count();
         let omit_pane_title = self.pane_frame_style.draws_titles() && content_pane_count == 1;
+        // in the Tiles style the borders between panes (and the outer frame of the tiled
+        // area) are drawn by a single shared grid of border characters; pane titles are
+        // drawn inside the top border row of each pane
+        let tiles_grid = if self.pane_frame_style.draws_tiles() {
+            // the tab-bar / status-bar plugin panes occupy their own rows at the edges of the
+            // display area; the tiles grid must not draw over them, so its viewport is shrunk
+            // by the rows they take
+            let mut grid_viewport = *self.viewport.borrow();
+            let viewport_cols = grid_viewport.cols;
+            let bar_rows: Vec<(usize, usize)> = self
+                .panes
+                .iter()
+                .filter(|(pane_id, pane)| {
+                    matches!(pane_id, PaneId::Plugin(_))
+                        && pane.current_geom().x == 0
+                        && pane.current_geom().cols.as_usize() == viewport_cols
+                })
+                .map(|(_, pane)| {
+                    let geom = pane.current_geom();
+                    (geom.y, geom.rows.as_usize())
+                })
+                .collect();
+            let grid_bottom = grid_viewport.y + grid_viewport.rows;
+            if bar_rows
+                .iter()
+                .any(|(y, r)| *y == grid_viewport.y && *r == 1)
+            {
+                grid_viewport.y += 1;
+                grid_viewport.rows -= 1;
+            }
+            if bar_rows
+                .iter()
+                .any(|(y, r)| y.saturating_add(*r) == grid_bottom && *r == 1)
+            {
+                grid_viewport.rows -= 1;
+            }
+            let mut grid = TilesBorderGrid::new(grid_viewport, fallback_line_style);
+            let no_ui_fullscreen_pane_id = if *self.fullscreen_covers_ui.borrow() {
+                self.fullscreen_is_active
+            } else {
+                None
+            };
+            for (pane_id, pane) in self.panes.iter() {
+                if self.panes_to_hide.contains(pane_id) {
+                    continue;
+                }
+                if no_ui_fullscreen_pane_id == Some(*pane_id) {
+                    continue;
+                }
+                if pane.borderless() {
+                    continue;
+                }
+                // the tab-bar / status-bar plugin panes are not part of the tiled area: they
+                // occupy their own full-width rows and must not get tiles borders
+                if matches!(pane_id, PaneId::Plugin(_))
+                    && pane.current_geom().x == 0
+                    && pane.current_geom().cols.as_usize() == viewport_cols
+                {
+                    continue;
+                }
+                grid.add_pane(
+                    *pane_id,
+                    pane.current_geom(),
+                    pane.border_style_override()
+                        .apply_to(self.style.border_style),
+                    stacked_pane_ids_under_flexible_pane.contains(pane_id),
+                    pane.get_content_offset().bottom,
+                );
+            }
+            Some(grid)
+        } else {
+            None
+        };
+        let mut tiles_frame_colors: HashMap<
+            PaneId,
+            HashMap<ClientId, Option<(PaletteColor, usize)>>,
+        > = HashMap::new();
         macro_rules! log_render_error {
             ($logged:expr, $failed:ident, $pane_id:expr, $err_context:expr, $result:expr) => {
                 if let Err(e) = $result {
@@ -1382,6 +1493,49 @@ impl TiledPanes {
                 } else {
                     None
                 };
+                let tiles_frame_active = self.pane_frame_style.draws_tiles()
+                    && !pane.borderless()
+                    && !pane_is_no_ui_fullscreen;
+                let tiles_title = if tiles_frame_active {
+                    tiles_grid.as_ref().map(|grid| {
+                        let geom = pane.current_geom();
+                        let visual_y = if pane_is_stacked_under {
+                            geom.y.saturating_sub(pane.get_content_offset().bottom)
+                        } else {
+                            geom.y
+                        };
+                        let viewport = *self.viewport.borrow();
+                        // the title is drawn inside the shared top border row: the pane's
+                        // own first row if it is at the top edge of the viewport (or is a
+                        // one-liner under a flexible pane), the shared border row above
+                        // otherwise
+                        let title_row = if pane_is_stacked_under || visual_y <= viewport.y {
+                            visual_y
+                        } else {
+                            visual_y - 1
+                        };
+                        let left_col = if geom.x <= viewport.x {
+                            geom.x
+                        } else {
+                            geom.x - 1
+                        };
+                        // the title span must not reach past the right edge of the viewport,
+                        // otherwise the character chunk written into the frame is longer than
+                        // the row and the client render panics
+                        let viewport_right = viewport.x + viewport.cols.saturating_sub(1);
+                        let right_col =
+                            (geom.x + geom.cols.as_usize().saturating_sub(1)).min(viewport_right);
+                        TilesTitleInfo {
+                            row: title_row,
+                            span_start: left_col,
+                            width: right_col.saturating_sub(left_col) + 1,
+                            left_glyph: grid.glyph_at(title_row, left_col),
+                            right_glyph: grid.glyph_at(title_row, right_col),
+                        }
+                    })
+                } else {
+                    None
+                };
                 let pane_has_guest_modal = pane.has_guest_modal_for_any_client();
                 let mut pane_contents_and_ui = PaneContentsAndUi::new(
                     pane,
@@ -1408,6 +1562,7 @@ impl TiledPanes {
                     pane_contents_and_ui.set_live_views(self.live_views.clone());
                 }
                 pane_contents_and_ui.set_blank_title(reserved_rows_for_pane > 0);
+                pane_contents_and_ui.set_tiles_title(tiles_title);
                 for client_id in &connected_clients {
                     let client_mode = self
                         .mode_info
@@ -1444,6 +1599,30 @@ impl TiledPanes {
                                 pane_is_selectable,
                             )
                         );
+                    } else if self.pane_frame_style.draws_tiles() {
+                        if tiles_frame_active {
+                            tiles_frame_colors.entry(*kind).or_default().insert(
+                                *client_id,
+                                pane_contents_and_ui.frame_color(
+                                    *client_id,
+                                    client_mode,
+                                    self.session_is_mirrored,
+                                ),
+                            );
+                            log_render_error!(
+                                self.panes_with_logged_render_errors,
+                                panes_that_failed_to_render,
+                                *kind,
+                                err_context,
+                                pane_contents_and_ui.render_pane_frame(
+                                    *client_id,
+                                    client_mode,
+                                    self.session_is_mirrored,
+                                    is_floating,
+                                    pane_is_selectable,
+                                )
+                            );
+                        }
                     } else if (self.pane_frame_style.draws_titles() || pane_is_stacked)
                         && reserved_rows_for_pane == 0
                     {
@@ -1550,6 +1729,29 @@ impl TiledPanes {
             }
         }
         self.panes_with_logged_render_errors = panes_that_failed_to_render;
+        // render the Tiles border grid (shared borders and the outer frame) if needed
+        if let Some(tiles_grid) = &tiles_grid {
+            for client_id in &connected_clients {
+                let pane_colors: HashMap<PaneId, Option<(PaletteColor, usize)>> =
+                    tiles_frame_colors
+                        .iter()
+                        .filter_map(|(pane_id, client_colors)| {
+                            client_colors
+                                .get(client_id)
+                                .copied()
+                                .map(|color| (*pane_id, color))
+                        })
+                        .collect();
+                let mut tiles_border_chunks = tiles_grid.render(&pane_colors);
+                if self.dimmed_clients.contains(client_id) {
+                    crate::ui::pane_contents_and_ui::dim_character_chunks(&mut tiles_border_chunks);
+                }
+                output
+                    .add_character_chunks_to_client(*client_id, tiles_border_chunks, None)
+                    .with_context(err_context)
+                    .non_fatal();
+            }
+        }
         // render boundaries if needed
         for (client_id, boundaries) in client_id_to_boundaries {
             let mut boundaries_to_render = match boundaries

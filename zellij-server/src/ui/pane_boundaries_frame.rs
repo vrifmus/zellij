@@ -136,6 +136,20 @@ pub struct FrameParams {
     pub mouse_hover_tips: bool,
     pub dimmed: bool,
     pub guest_choice_indicator: Option<GuestChoiceIndicator>,
+    pub tiles_title: Option<TilesTitleInfo>,
+}
+
+/// Where and how a pane title line is drawn in the Tiles pane frame style: inside the
+/// shared top border row of the pane, between the given border glyphs. The grid of
+/// border characters is rendered by `TilesBorderGrid` (see `boundaries.rs`), which
+/// skips the cells of this span.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TilesTitleInfo {
+    pub row: usize,
+    pub span_start: usize,
+    pub width: usize,
+    pub left_glyph: &'static str,
+    pub right_glyph: &'static str,
 }
 
 #[derive(Default, PartialEq)]
@@ -172,6 +186,7 @@ pub struct PaneFrame {
     dimmed: bool,
     guest_choice_indicator: Option<GuestChoiceIndicator>,
     attention_marker: Option<FrameAttentionMarker>,
+    tiles_title: Option<TilesTitleInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -221,6 +236,7 @@ impl PaneFrame {
             dimmed: frame_params.dimmed,
             guest_choice_indicator: frame_params.guest_choice_indicator,
             attention_marker: None,
+            tiles_title: frame_params.tiles_title,
         }
     }
     pub fn omits_title(&self) -> bool {
@@ -853,6 +869,57 @@ impl PaneFrame {
             _ => self.empty_title_line(),
         }
     }
+    /// Renders the pane title line for the Tiles style: the title (and the SCROLL
+    /// indicator) inside the shared top border row of the pane, between the border
+    /// glyphs at the ends of the pane's top border span.
+    fn render_tiles_title_line(&self, tiles_title: &TilesTitleInfo) -> Vec<TerminalCharacter> {
+        let mut title_line = vec![];
+        if tiles_title.width == 0 {
+            return title_line;
+        }
+        if tiles_title.width == 1 {
+            title_line.append(&mut foreground_color(tiles_title.left_glyph, self.color));
+            return title_line;
+        }
+        title_line.append(&mut foreground_color(tiles_title.left_glyph, self.color));
+        let inner_width = tiles_title.width.saturating_sub(2); // 2 for the edge glyphs
+        let left_side = self.render_title_left_side(inner_width);
+        // the same space reservation as `title_line_without_middle`: the scroll indication
+        // gets one column more than what is left after the title
+        let right_side = left_side.as_ref().and_then(|(_left_side, left_side_len)| {
+            self.render_title_right_side(inner_width.saturating_sub(*left_side_len + 1))
+        });
+        let fill = |length: usize| -> String {
+            let mut fill = String::new();
+            for _ in 0..length {
+                fill.push_str(self.top_horizontal());
+            }
+            fill
+        };
+        match (left_side, right_side) {
+            (Some((mut left_side, left_side_len)), Some((mut right_side, right_side_len))) => {
+                let fill_length = inner_width.saturating_sub(left_side_len + right_side_len);
+                title_line.append(&mut left_side);
+                title_line.append(&mut foreground_color(&fill(fill_length), self.color));
+                title_line.append(&mut right_side);
+            },
+            (Some((mut left_side, left_side_len)), None) => {
+                let fill_length = inner_width.saturating_sub(left_side_len);
+                title_line.append(&mut left_side);
+                title_line.append(&mut foreground_color(&fill(fill_length), self.color));
+            },
+            (None, Some((mut right_side, right_side_len))) => {
+                let fill_length = inner_width.saturating_sub(right_side_len);
+                title_line.append(&mut foreground_color(&fill(fill_length), self.color));
+                title_line.append(&mut right_side);
+            },
+            (None, None) => {
+                title_line.append(&mut foreground_color(&fill(inner_width), self.color));
+            },
+        }
+        title_line.append(&mut foreground_color(tiles_title.right_glyph, self.color));
+        title_line
+    }
     fn render_title(&self) -> Result<Vec<TerminalCharacter>> {
         let total_title_length = self.geom.cols.saturating_sub(2); // 2 for the left and right corners
 
@@ -1445,6 +1512,18 @@ impl PaneFrame {
             // if this is a stacked pane with pane frames off (and it doesn't necessarily have only
             // 1 row because it could also be a flexible stacked pane)
             // in this case we should always draw the pane title line, and only the title line
+            if let Some(tiles_title) = self.tiles_title {
+                // in the Tiles style the title line is drawn inside the shared top border row
+                // of the pane (between the border glyphs at the ends of the span), the rest of
+                // the border system is rendered by `TilesBorderGrid`
+                let tiles_title_line = self.render_tiles_title_line(&tiles_title);
+                character_chunks.push(CharacterChunk::new(
+                    tiles_title_line,
+                    tiles_title.span_start,
+                    tiles_title.row,
+                ));
+                return Ok((character_chunks, None));
+            }
             let mut one_line_title = self.render_one_line_title().with_context(err_context)?;
 
             if self.content_offset.right != 0 && !self.should_draw_pane_frames {
@@ -1645,6 +1724,7 @@ mod tests {
                 mouse_hover_tips: true,
                 dimmed: false,
                 guest_choice_indicator: None,
+                tiles_title: None,
             },
         )
     }
@@ -1995,5 +2075,208 @@ mod tests {
         let text = characters_to_string(&chars);
         assert!(!text.contains("MouseScroll"));
         assert!(text.contains("<drag borders>"));
+    }
+
+    fn tiles_screen(
+        panes: &[(crate::panes::PaneId, PaneGeom, &str, (usize, usize))],
+        viewport: Viewport,
+        border_style: BorderStyle,
+    ) -> Vec<String> {
+        use crate::panes::PaneId;
+        use crate::ui::boundaries::TilesBorderGrid;
+        use std::collections::HashMap;
+
+        let mut grid = TilesBorderGrid::new(viewport, LineStyle::Single);
+        for (pane_id, geom, _title, _scroll) in panes {
+            grid.add_pane(*pane_id, *geom, border_style, false, 1);
+        }
+        let pane_colors: HashMap<PaneId, Option<(PaletteColor, usize)>> = HashMap::new();
+        let grid_chunks = grid.render(&pane_colors);
+
+        let mut screen: Vec<Vec<char>> = vec![vec![' '; viewport.cols]; viewport.rows];
+        let put = |screen: &mut Vec<Vec<char>>, x: usize, y: usize, text: &str| {
+            for (i, ch) in text.chars().enumerate() {
+                let (x, y) = (x + i, y);
+                if x < viewport.cols && y < viewport.rows {
+                    screen[y][x] = ch;
+                }
+            }
+        };
+        for chunk in &grid_chunks {
+            let text: String = chunk
+                .terminal_characters
+                .iter()
+                .map(|c| c.text().into_owned())
+                .collect();
+            put(&mut screen, chunk.x, chunk.y, &text);
+        }
+        // title lines, mirroring TiledPanes::render for the Tiles style
+        for (_pane_id, geom, title, scroll) in panes {
+            let visual_y = geom.y;
+            let title_row = if visual_y <= viewport.y {
+                visual_y
+            } else {
+                visual_y - 1
+            };
+            let left_col = if geom.x <= viewport.x {
+                geom.x
+            } else {
+                geom.x - 1
+            };
+            let right_col = geom.x + geom.cols.as_usize() - 1;
+            let tiles_title = TilesTitleInfo {
+                row: title_row,
+                span_start: left_col,
+                width: right_col - left_col + 1,
+                left_glyph: grid.glyph_at(title_row, left_col),
+                right_glyph: grid.glyph_at(title_row, right_col),
+            };
+            let mut frame = pane_frame_with(false, false, geom.cols.as_usize());
+            frame.title = title.to_string();
+            frame.scroll_position = *scroll;
+            frame.geom = (*geom).into();
+            frame.should_draw_pane_frames = false;
+            frame.tiles_title = Some(tiles_title);
+            frame.mouse_hover_tips = false;
+            frame.show_help_text = false;
+            let (chunks, _) = frame.render().unwrap();
+            for chunk in chunks {
+                let text: String = chunk
+                    .terminal_characters
+                    .iter()
+                    .map(|c| c.text().into_owned())
+                    .collect();
+                put(&mut screen, chunk.x, chunk.y, &text);
+            }
+        }
+        screen
+            .into_iter()
+            .map(|row| row.into_iter().collect())
+            .collect()
+    }
+
+    #[test]
+    fn tiles_layout_renders_shared_borders_and_titles_inside_the_top_border() {
+        use crate::panes::PaneId;
+        use zellij_utils::pane_size::Dimension;
+
+        let viewport = Viewport {
+            x: 0,
+            y: 0,
+            rows: 10,
+            cols: 47,
+        };
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 0,
+            rows: Dimension::fixed(5),
+            cols: Dimension::fixed(28),
+            ..Default::default()
+        };
+        let geom_c = PaneGeom {
+            x: 0,
+            y: 5,
+            rows: Dimension::fixed(5),
+            cols: Dimension::fixed(28),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 28,
+            y: 0,
+            rows: Dimension::fixed(10),
+            cols: Dimension::fixed(19),
+            ..Default::default()
+        };
+        let panes = vec![
+            (PaneId::Terminal(1), geom_a, "Title", (0, 3)),
+            (PaneId::Terminal(2), geom_c, "Title", (0, 3)),
+            (PaneId::Terminal(3), geom_b, "Title", (0, 0)),
+        ];
+        let rows = tiles_screen(&panes, viewport, BorderStyle::default());
+        for row in &rows {
+            println!("{}", row);
+        }
+        // outer frame corners
+        assert!(rows[0].starts_with('┌'));
+        assert!(rows[0].ends_with('┐'));
+        assert!(rows[9].starts_with('└'));
+        assert!(rows[9].ends_with('┘'));
+        // shared border junctions: the top border of the pane below starts with ├ and
+        // ends with ┤ at the shared vertical border
+        assert_eq!(rows[0].chars().nth(27), Some('┬'));
+        assert_eq!(rows[4].chars().nth(0), Some('├'));
+        assert_eq!(rows[4].chars().nth(27), Some('┤'));
+        assert_eq!(rows[9].chars().nth(27), Some('┴'));
+        // shared vertical borders (row 4 is a horizontal border: its left edge is ├ and
+        // its junction with the shared vertical border is ┤)
+        for row in 1..9 {
+            if row == 4 {
+                assert_eq!(rows[row].chars().nth(0), Some('├'), "row {}", row);
+                assert_eq!(rows[row].chars().nth(27), Some('┤'), "row {}", row);
+            } else {
+                assert_eq!(rows[row].chars().nth(0), Some('│'), "row {}", row);
+                assert_eq!(rows[row].chars().nth(27), Some('│'), "row {}", row);
+            }
+            assert_eq!(rows[row].chars().nth(46), Some('│'), "row {}", row);
+        }
+        // titles and the SCROLL indicator inside the top border rows
+        assert!(rows[0].contains("Title"));
+        assert!(rows[0].contains("SCROLL:  0/3"));
+        assert!(rows[4].contains("Title"));
+        assert!(rows[4].contains("SCROLL:  0/3"));
+        // the right pane's title starts after the shared junction column
+        assert!(rows[0].contains('┬'));
+    }
+
+    #[test]
+    fn tiles_layout_rounds_outer_corners_when_configured() {
+        use crate::panes::PaneId;
+        use zellij_utils::pane_size::Dimension;
+
+        let viewport = Viewport {
+            x: 0,
+            y: 0,
+            rows: 6,
+            cols: 30,
+        };
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 0,
+            rows: Dimension::fixed(6),
+            cols: Dimension::fixed(15),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 15,
+            y: 0,
+            rows: Dimension::fixed(6),
+            cols: Dimension::fixed(15),
+            ..Default::default()
+        };
+        let panes = vec![
+            (PaneId::Terminal(1), geom_a, "A", (0, 0)),
+            (PaneId::Terminal(2), geom_b, "B", (0, 0)),
+        ];
+        let rows = tiles_screen(
+            &panes,
+            viewport,
+            BorderStyle {
+                rounded_corners: true,
+                ..Default::default()
+            },
+        );
+        for row in &rows {
+            println!("{}", row);
+        }
+        assert!(rows[0].starts_with('╭'));
+        assert!(rows[0].ends_with('╮'));
+        assert!(rows[5].starts_with('╰'));
+        assert!(rows[5].ends_with('╯'));
+        // the junction between the two panes on the top border stays a ┬
+        assert_eq!(rows[0].chars().nth(14), Some('┬'));
+        assert_eq!(rows[5].chars().nth(14), Some('┴'));
+        for row in 1..5 {
+            assert_eq!(rows[row].chars().nth(14), Some('│'), "row {}", row);
+        }
     }
 }
