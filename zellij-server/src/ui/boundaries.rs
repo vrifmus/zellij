@@ -635,8 +635,25 @@ impl GridBorderGrid {
         if cols == 0 || rows == 0 {
             return;
         }
+        // as in `Boundaries::is_fully_inside_screen`, panes outside the grid viewport contribute
+        // no borders; otherwise hidden panes or panes shifted by a stack would leak border cells
+        // into the reserved bar rows above/below the viewport
+        if geom.x < self.viewport.x
+            || geom.y < self.viewport.y
+            || geom.x + cols > self.viewport.x + self.viewport.cols
+            || geom.y + rows > self.viewport.y + self.viewport.rows
+        {
+            return;
+        }
         let visual_y = if stacked_under {
-            geom.y.saturating_sub(content_offset_bottom)
+            // as in `Boundaries::rect_right_boundary_row_start`: one-liner panes under a flexible
+            // pane are rendered one row above their geometry (their content offset is absorbed by
+            // the flexible pane above), but they never rise above the top edge of the viewport
+            if geom.y > self.viewport.y {
+                geom.y.saturating_sub(content_offset_bottom)
+            } else {
+                self.viewport.y
+            }
         } else {
             geom.y
         };
