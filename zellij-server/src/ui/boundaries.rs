@@ -476,6 +476,40 @@ pub struct Coordinates {
     y: usize,
 }
 
+// ─── Helpers shared by Boundaries and SharedBoundaries ──────────────────────
+
+/// Whether a pane at (x, y) with the given size lies completely inside the viewport.
+/// Panes outside the viewport contribute no borders to either boundary system;
+/// otherwise hidden panes or panes shifted by a stack would leak border cells into
+/// the reserved bar rows above/below the viewport.
+fn is_fully_inside_viewport(
+    x: usize,
+    y: usize,
+    cols: usize,
+    rows: usize,
+    viewport: &Viewport,
+) -> bool {
+    x >= viewport.x
+        && x + cols <= viewport.x + viewport.cols
+        && y >= viewport.y
+        && y + rows <= viewport.y + viewport.rows
+}
+
+/// The row at which a pane is visually rendered when its content offset is absorbed by
+/// the flexible pane above it (the one-liner panes under a flexible pane in a stack):
+/// `frame_offset` rows above its geometry, never rising above the top edge of the
+/// viewport. For `Boundaries` side boundaries the offset is the pane's content offset
+/// for stacked-under panes, 0 for other stacked panes and 1 for regular panes whose
+/// boundary starts at the shared border row above them; for `SharedBoundaries` it is
+/// the content offset of a stacked-under pane.
+fn visual_row_for_frame_offset(y: usize, frame_offset: usize, viewport: &Viewport) -> usize {
+    if y > viewport.y {
+        y.saturating_sub(frame_offset)
+    } else {
+        viewport.y
+    }
+}
+
 // ─── Grid pane frame style ───────────────────────────────────────────────────
 //
 // The Grid style draws a shared single-line border system around the whole tiled
@@ -637,25 +671,17 @@ impl SharedBoundaries {
         if cols == 0 || rows == 0 {
             return;
         }
-        // as in `Boundaries::is_fully_inside_screen`, panes outside the grid viewport contribute
-        // no borders; otherwise hidden panes or panes shifted by a stack would leak border cells
-        // into the reserved bar rows above/below the viewport
-        if geom.x < self.viewport.x
-            || geom.y < self.viewport.y
-            || geom.x + cols > self.viewport.x + self.viewport.cols
-            || geom.y + rows > self.viewport.y + self.viewport.rows
-        {
+        // panes outside the grid viewport contribute no borders, as in `Boundaries`;
+        // otherwise hidden panes or panes shifted by a stack would leak border cells into
+        // the reserved bar rows above/below the viewport
+        if !is_fully_inside_viewport(geom.x, geom.y, cols, rows, &self.viewport) {
             return;
         }
         let visual_y = if stacked_under {
             // as in `Boundaries::rect_right_boundary_row_start`: one-liner panes under a flexible
             // pane are rendered one row above their geometry (their content offset is absorbed by
             // the flexible pane above), but they never rise above the top edge of the viewport
-            if geom.y > self.viewport.y {
-                geom.y.saturating_sub(content_offset_bottom)
-            } else {
-                self.viewport.y
-            }
+            visual_row_for_frame_offset(geom.y, content_offset_bottom, &self.viewport)
         } else {
             geom.y
         };
@@ -1037,11 +1063,7 @@ impl Boundaries {
         } else {
             1
         };
-        if rect.y() > self.viewport.y {
-            rect.y().saturating_sub(horizontal_frame_offset)
-        } else {
-            self.viewport.y
-        }
+        visual_row_for_frame_offset(rect.y(), horizontal_frame_offset, &self.viewport)
     }
     fn rect_right_boundary_row_end(&self, rect: &dyn Pane) -> usize {
         rect.y() + rect.rows()
@@ -1057,10 +1079,7 @@ impl Boundaries {
         rect.x() + rect.cols()
     }
     fn is_fully_inside_screen(&self, rect: &dyn Pane) -> bool {
-        rect.x() >= self.viewport.x
-            && rect.x() + rect.cols() <= self.viewport.x + self.viewport.cols
-            && rect.y() >= self.viewport.y
-            && rect.y() + rect.rows() <= self.viewport.y + self.viewport.rows
+        is_fully_inside_viewport(rect.x(), rect.y(), rect.cols(), rect.rows(), &self.viewport)
     }
 }
 
