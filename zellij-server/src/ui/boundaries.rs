@@ -481,29 +481,29 @@ pub struct Coordinates {
 // The Grid style draws a shared single-line border system around the whole tiled
 // area: an outer frame at the viewport edges, shared borders between neighboring
 // panes and junction nodes (┬ ┴ ├ ┤ ┼) where borders meet. Pane titles are drawn
-// inside the top border row of each pane (see `GridTitleInfo` in
+// inside the top border row of each pane (see `SharedTitleInfo` in
 // `pane_boundaries_frame.rs`); this grid provides the glyphs for the border cells
 // and for the left/right edge glyphs of the title line.
 
-const TILE_ARM_LEFT: u8 = 1;
-const TILE_ARM_RIGHT: u8 = 2;
-const TILE_ARM_UP: u8 = 4;
-const TILE_ARM_DOWN: u8 = 8;
+const SHARED_ARM_LEFT: u8 = 1;
+const SHARED_ARM_RIGHT: u8 = 2;
+const SHARED_ARM_UP: u8 = 4;
+const SHARED_ARM_DOWN: u8 = 8;
 // arm combinations as single values (match patterns match whole values, not bits)
-const TILE_ARMS_HORIZONTAL: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT;
-const TILE_ARMS_VERTICAL: u8 = TILE_ARM_UP | TILE_ARM_DOWN;
-const TILE_ARMS_TOP_LEFT: u8 = TILE_ARM_RIGHT | TILE_ARM_DOWN;
-const TILE_ARMS_TOP_RIGHT: u8 = TILE_ARM_LEFT | TILE_ARM_DOWN;
-const TILE_ARMS_BOTTOM_LEFT: u8 = TILE_ARM_RIGHT | TILE_ARM_UP;
-const TILE_ARMS_BOTTOM_RIGHT: u8 = TILE_ARM_LEFT | TILE_ARM_UP;
-const TILE_ARMS_T_DOWN: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT | TILE_ARM_DOWN;
-const TILE_ARMS_T_UP: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT | TILE_ARM_UP;
-const TILE_ARMS_T_RIGHT: u8 = TILE_ARM_UP | TILE_ARM_DOWN | TILE_ARM_RIGHT;
-const TILE_ARMS_T_LEFT: u8 = TILE_ARM_UP | TILE_ARM_DOWN | TILE_ARM_LEFT;
-const TILE_ARMS_CROSS: u8 = TILE_ARM_LEFT | TILE_ARM_RIGHT | TILE_ARM_UP | TILE_ARM_DOWN;
+const SHARED_ARMS_HORIZONTAL: u8 = SHARED_ARM_LEFT | SHARED_ARM_RIGHT;
+const SHARED_ARMS_VERTICAL: u8 = SHARED_ARM_UP | SHARED_ARM_DOWN;
+const SHARED_ARMS_TOP_LEFT: u8 = SHARED_ARM_RIGHT | SHARED_ARM_DOWN;
+const SHARED_ARMS_TOP_RIGHT: u8 = SHARED_ARM_LEFT | SHARED_ARM_DOWN;
+const SHARED_ARMS_BOTTOM_LEFT: u8 = SHARED_ARM_RIGHT | SHARED_ARM_UP;
+const SHARED_ARMS_BOTTOM_RIGHT: u8 = SHARED_ARM_LEFT | SHARED_ARM_UP;
+const SHARED_ARMS_T_DOWN: u8 = SHARED_ARM_LEFT | SHARED_ARM_RIGHT | SHARED_ARM_DOWN;
+const SHARED_ARMS_T_UP: u8 = SHARED_ARM_LEFT | SHARED_ARM_RIGHT | SHARED_ARM_UP;
+const SHARED_ARMS_T_RIGHT: u8 = SHARED_ARM_UP | SHARED_ARM_DOWN | SHARED_ARM_RIGHT;
+const SHARED_ARMS_T_LEFT: u8 = SHARED_ARM_UP | SHARED_ARM_DOWN | SHARED_ARM_LEFT;
+const SHARED_ARMS_CROSS: u8 = SHARED_ARM_LEFT | SHARED_ARM_RIGHT | SHARED_ARM_UP | SHARED_ARM_DOWN;
 
 #[derive(Debug, Clone, Default)]
-struct TilesBorderCell {
+struct SharedBorderCell {
     horizontal: bool,
     vertical: bool,
     // a cell can be covered by more than one side (e.g. the bottom border of the pane
@@ -515,7 +515,7 @@ struct TilesBorderCell {
     contributors: Vec<PaneId>, // panes whose border covers this cell, in pane order
 }
 
-impl TilesBorderCell {
+impl SharedBorderCell {
     fn add_horizontal(&mut self, style: LineStyle) {
         self.horizontal = true;
         self.horizontal_style = match self.horizontal_style {
@@ -555,37 +555,39 @@ impl TilesBorderCell {
             _ => fallback_line_style,
         };
         match arms {
-            TILE_ARMS_HORIZONTAL => remap_light_glyph(boundary_type::HORIZONTAL, horizontal_style),
-            TILE_ARMS_VERTICAL => remap_light_glyph(boundary_type::VERTICAL, vertical_style),
-            TILE_ARMS_TOP_LEFT => corner(
+            SHARED_ARMS_HORIZONTAL => {
+                remap_light_glyph(boundary_type::HORIZONTAL, horizontal_style)
+            },
+            SHARED_ARMS_VERTICAL => remap_light_glyph(boundary_type::VERTICAL, vertical_style),
+            SHARED_ARMS_TOP_LEFT => corner(
                 Corner::TopLeft,
                 horizontal_style,
                 vertical_style,
                 self.rounded,
             ),
-            TILE_ARMS_TOP_RIGHT => corner(
+            SHARED_ARMS_TOP_RIGHT => corner(
                 Corner::TopRight,
                 horizontal_style,
                 vertical_style,
                 self.rounded,
             ),
-            TILE_ARMS_BOTTOM_LEFT => corner(
+            SHARED_ARMS_BOTTOM_LEFT => corner(
                 Corner::BottomLeft,
                 horizontal_style,
                 vertical_style,
                 self.rounded,
             ),
-            TILE_ARMS_BOTTOM_RIGHT => corner(
+            SHARED_ARMS_BOTTOM_RIGHT => corner(
                 Corner::BottomRight,
                 horizontal_style,
                 vertical_style,
                 self.rounded,
             ),
-            TILE_ARMS_T_DOWN => remap_light_glyph(boundary_type::HORIZONTAL_DOWN, junction_style),
-            TILE_ARMS_T_UP => remap_light_glyph(boundary_type::HORIZONTAL_UP, junction_style),
-            TILE_ARMS_T_RIGHT => remap_light_glyph(boundary_type::VERTICAL_RIGHT, junction_style),
-            TILE_ARMS_T_LEFT => remap_light_glyph(boundary_type::VERTICAL_LEFT, junction_style),
-            TILE_ARMS_CROSS => remap_light_glyph(boundary_type::CROSS, junction_style),
+            SHARED_ARMS_T_DOWN => remap_light_glyph(boundary_type::HORIZONTAL_DOWN, junction_style),
+            SHARED_ARMS_T_UP => remap_light_glyph(boundary_type::HORIZONTAL_UP, junction_style),
+            SHARED_ARMS_T_RIGHT => remap_light_glyph(boundary_type::VERTICAL_RIGHT, junction_style),
+            SHARED_ARMS_T_LEFT => remap_light_glyph(boundary_type::VERTICAL_LEFT, junction_style),
+            SHARED_ARMS_CROSS => remap_light_glyph(boundary_type::CROSS, junction_style),
             // degenerate single-arm or empty cells: render the ambient straight run
             _ => remap_light_glyph(boundary_type::HORIZONTAL, horizontal_style),
         }
@@ -595,20 +597,20 @@ impl TilesBorderCell {
 /// The top border row of a pane in Grid mode; the pane title line is drawn on this
 /// row and the grid skips these cells when rendering border characters.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TilesTitleSpan {
+pub struct SharedTitleSpan {
     pub row: usize,
     pub start_col: usize,
     pub end_col: usize, // inclusive
 }
 
-pub struct GridBorderGrid {
+pub struct SharedBoundaries {
     viewport: Viewport,
     fallback_line_style: LineStyle,
-    cells: HashMap<(usize, usize), TilesBorderCell>, // (row, col)
-    title_spans: Vec<TilesTitleSpan>,
+    cells: HashMap<(usize, usize), SharedBorderCell>, // (row, col)
+    title_spans: Vec<SharedTitleSpan>,
 }
 
-impl GridBorderGrid {
+impl SharedBoundaries {
     pub fn new(viewport: Viewport, fallback_line_style: LineStyle) -> Self {
         Self {
             viewport,
@@ -695,7 +697,7 @@ impl GridBorderGrid {
             right_cell.set_rounded(border_style.rounded_corners);
             right_cell.add_contributor(pane_id);
         }
-        self.title_spans.push(TilesTitleSpan {
+        self.title_spans.push(SharedTitleSpan {
             row: top_row,
             start_col: left_col,
             end_col: right_col,
@@ -716,28 +718,28 @@ impl GridBorderGrid {
             .and_then(|col| self.cells.get(&(row, col)))
             .is_some_and(|cell| cell.horizontal)
         {
-            arms |= TILE_ARM_LEFT;
+            arms |= SHARED_ARM_LEFT;
         }
         if self
             .cells
             .get(&(row, col + 1))
             .is_some_and(|cell| cell.horizontal)
         {
-            arms |= TILE_ARM_RIGHT;
+            arms |= SHARED_ARM_RIGHT;
         }
         if row
             .checked_sub(1)
             .and_then(|row| self.cells.get(&(row, col)))
             .is_some_and(|cell| cell.vertical)
         {
-            arms |= TILE_ARM_UP;
+            arms |= SHARED_ARM_UP;
         }
         if self
             .cells
             .get(&(row + 1, col))
             .is_some_and(|cell| cell.vertical)
         {
-            arms |= TILE_ARM_DOWN;
+            arms |= SHARED_ARM_DOWN;
         }
         arms
     }
@@ -760,7 +762,7 @@ impl GridBorderGrid {
             // inside a title span is drawn by the grid only when a vertical border passes
             // through it (a junction node such as ┬ or ┴), so that the junction is not
             // erased by the title fill
-            if in_title_span && arms & (TILE_ARM_UP | TILE_ARM_DOWN) == 0 {
+            if in_title_span && arms & (SHARED_ARM_UP | SHARED_ARM_DOWN) == 0 {
                 continue;
             }
             let glyph = cell.glyph(self.fallback_line_style, arms);

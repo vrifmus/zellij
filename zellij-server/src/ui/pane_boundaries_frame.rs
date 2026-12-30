@@ -136,15 +136,15 @@ pub struct FrameParams {
     pub mouse_hover_tips: bool,
     pub dimmed: bool,
     pub guest_choice_indicator: Option<GuestChoiceIndicator>,
-    pub grid_title: Option<GridTitleInfo>,
+    pub shared_title: Option<SharedTitleInfo>,
 }
 
 /// Where and how a pane title line is drawn in the Grid pane frame style: inside the
 /// shared top border row of the pane, between the given border glyphs. The grid of
-/// border characters is rendered by `GridBorderGrid` (see `boundaries.rs`), which
+/// border characters is rendered by `SharedBoundaries` (see `boundaries.rs`), which
 /// skips the cells of this span.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GridTitleInfo {
+pub struct SharedTitleInfo {
     pub row: usize,
     pub span_start: usize,
     pub width: usize,
@@ -186,7 +186,7 @@ pub struct PaneFrame {
     dimmed: bool,
     guest_choice_indicator: Option<GuestChoiceIndicator>,
     attention_marker: Option<FrameAttentionMarker>,
-    grid_title: Option<GridTitleInfo>,
+    shared_title: Option<SharedTitleInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -236,7 +236,7 @@ impl PaneFrame {
             dimmed: frame_params.dimmed,
             guest_choice_indicator: frame_params.guest_choice_indicator,
             attention_marker: None,
-            grid_title: frame_params.grid_title,
+            shared_title: frame_params.shared_title,
         }
     }
     pub fn omits_title(&self) -> bool {
@@ -872,17 +872,17 @@ impl PaneFrame {
     /// Renders the pane title line for the Grid style: the title (and the SCROLL
     /// indicator) inside the shared top border row of the pane, between the border
     /// glyphs at the ends of the pane's top border span.
-    fn render_grid_title_line(&self, grid_title: &GridTitleInfo) -> Vec<TerminalCharacter> {
+    fn render_shared_title_line(&self, shared_title: &SharedTitleInfo) -> Vec<TerminalCharacter> {
         let mut title_line = vec![];
-        if grid_title.width == 0 {
+        if shared_title.width == 0 {
             return title_line;
         }
-        if grid_title.width == 1 {
-            title_line.append(&mut foreground_color(grid_title.left_glyph, self.color));
+        if shared_title.width == 1 {
+            title_line.append(&mut foreground_color(shared_title.left_glyph, self.color));
             return title_line;
         }
-        title_line.append(&mut foreground_color(grid_title.left_glyph, self.color));
-        let inner_width = grid_title.width.saturating_sub(2); // 2 for the edge glyphs
+        title_line.append(&mut foreground_color(shared_title.left_glyph, self.color));
+        let inner_width = shared_title.width.saturating_sub(2); // 2 for the edge glyphs
         let left_side = self.render_title_left_side(inner_width);
         // the same space reservation as `title_line_without_middle`: the scroll indication
         // gets one column more than what is left after the title
@@ -917,7 +917,7 @@ impl PaneFrame {
                 title_line.append(&mut foreground_color(&fill(inner_width), self.color));
             },
         }
-        title_line.append(&mut foreground_color(grid_title.right_glyph, self.color));
+        title_line.append(&mut foreground_color(shared_title.right_glyph, self.color));
         title_line
     }
     fn render_title(&self) -> Result<Vec<TerminalCharacter>> {
@@ -1512,15 +1512,15 @@ impl PaneFrame {
             // if this is a stacked pane with pane frames off (and it doesn't necessarily have only
             // 1 row because it could also be a flexible stacked pane)
             // in this case we should always draw the pane title line, and only the title line
-            if let Some(grid_title) = self.grid_title {
+            if let Some(shared_title) = self.shared_title {
                 // in the Grid style the title line is drawn inside the shared top border row
                 // of the pane (between the border glyphs at the ends of the span), the rest of
-                // the border system is rendered by `GridBorderGrid`
-                let grid_title_line = self.render_grid_title_line(&grid_title);
+                // the border system is rendered by `SharedBoundaries`
+                let shared_title_line = self.render_shared_title_line(&shared_title);
                 character_chunks.push(CharacterChunk::new(
-                    grid_title_line,
-                    grid_title.span_start,
-                    grid_title.row,
+                    shared_title_line,
+                    shared_title.span_start,
+                    shared_title.row,
                 ));
                 return Ok((character_chunks, None));
             }
@@ -1724,7 +1724,7 @@ mod tests {
                 mouse_hover_tips: true,
                 dimmed: false,
                 guest_choice_indicator: None,
-                grid_title: None,
+                shared_title: None,
             },
         )
     }
@@ -2083,10 +2083,10 @@ mod tests {
         border_style: BorderStyle,
     ) -> Vec<String> {
         use crate::panes::PaneId;
-        use crate::ui::boundaries::GridBorderGrid;
+        use crate::ui::boundaries::SharedBoundaries;
         use std::collections::HashMap;
 
-        let mut grid = GridBorderGrid::new(viewport, LineStyle::Single);
+        let mut grid = SharedBoundaries::new(viewport, LineStyle::Single);
         for (pane_id, geom, _title, _scroll) in panes {
             grid.add_pane(*pane_id, *geom, border_style, false, 1);
         }
@@ -2124,7 +2124,7 @@ mod tests {
                 geom.x - 1
             };
             let right_col = geom.x + geom.cols.as_usize() - 1;
-            let grid_title = GridTitleInfo {
+            let shared_title = SharedTitleInfo {
                 row: title_row,
                 span_start: left_col,
                 width: right_col - left_col + 1,
@@ -2136,7 +2136,7 @@ mod tests {
             frame.scroll_position = *scroll;
             frame.geom = (*geom).into();
             frame.should_draw_pane_frames = false;
-            frame.grid_title = Some(grid_title);
+            frame.shared_title = Some(shared_title);
             frame.mouse_hover_tips = false;
             frame.show_help_text = false;
             let (chunks, _) = frame.render().unwrap();

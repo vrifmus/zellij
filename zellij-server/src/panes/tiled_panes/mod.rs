@@ -23,8 +23,8 @@ use crate::{
     plugins::PluginInstruction,
     tab::{pane_info_for_pane, pane_rect_for_pane, Pane, MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH},
     thread_bus::ThreadSenders,
-    ui::boundaries::{Boundaries, GridBorderGrid},
-    ui::pane_boundaries_frame::GridTitleInfo,
+    ui::boundaries::{Boundaries, SharedBoundaries},
+    ui::pane_boundaries_frame::SharedTitleInfo,
     ui::pane_contents_and_ui::PaneContentsAndUi,
     ClientId,
 };
@@ -749,7 +749,7 @@ impl TiledPanes {
                     && pane.current_geom().cols.as_usize() == pane_viewport.cols)
             {
                 // Grid: the pane title is drawn inside the shared top border row and the
-                // borders between panes are drawn by `GridBorderGrid`, so the content is
+                // borders between panes are drawn by `SharedBoundaries`, so the content is
                 // inset by the border rows/columns around the pane: a title row at the top
                 // (the pane's own first row if it is at the top edge of the viewport, the
                 // shared border row above otherwise), a reserved border row at the bottom
@@ -1361,7 +1361,7 @@ impl TiledPanes {
             {
                 grid_viewport.rows -= 1;
             }
-            let mut grid = GridBorderGrid::new(grid_viewport, fallback_line_style);
+            let mut grid = SharedBoundaries::new(grid_viewport, fallback_line_style);
             let no_ui_fullscreen_pane_id = if *self.fullscreen_covers_ui.borrow() {
                 self.fullscreen_is_active
             } else {
@@ -1496,7 +1496,7 @@ impl TiledPanes {
                 let grid_frame_active = self.pane_frame_style.draws_grid()
                     && !pane.borderless()
                     && !pane_is_no_ui_fullscreen;
-                let grid_title = if grid_frame_active {
+                let shared_title = if grid_frame_active {
                     grid_border.as_ref().map(|grid| {
                         let geom = pane.current_geom();
                         let visual_y = if pane_is_stacked_under {
@@ -1525,7 +1525,7 @@ impl TiledPanes {
                         let viewport_right = viewport.x + viewport.cols.saturating_sub(1);
                         let right_col =
                             (geom.x + geom.cols.as_usize().saturating_sub(1)).min(viewport_right);
-                        GridTitleInfo {
+                        SharedTitleInfo {
                             row: title_row,
                             span_start: left_col,
                             width: right_col.saturating_sub(left_col) + 1,
@@ -1562,7 +1562,7 @@ impl TiledPanes {
                     pane_contents_and_ui.set_live_views(self.live_views.clone());
                 }
                 pane_contents_and_ui.set_blank_title(reserved_rows_for_pane > 0);
-                pane_contents_and_ui.set_grid_title(grid_title);
+                pane_contents_and_ui.set_shared_title(shared_title);
                 for client_id in &connected_clients {
                     let client_mode = self
                         .mode_info
