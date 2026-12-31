@@ -703,6 +703,78 @@ impl SharedBoundaries {
             geom.x - 1
         };
         let right_col = geom.x + cols - 1;
+        self.add_border_rect(
+            pane_id,
+            top_row,
+            bottom_row,
+            left_col,
+            right_col,
+            border_style,
+        );
+        self.title_spans.push(SharedTitleSpan {
+            row: top_row,
+            start_col: left_col,
+            end_col: right_col,
+        });
+    }
+    /// Adds the four borders of a pane to the grid for the Tiles pane frame style.
+    ///
+    /// In Tiles every pane draws its own frame, so the border columns of this grid are
+    /// the pane's own frame columns: the left border column is inset by one column (the
+    /// empty gap column between horizontally adjacent panes) for panes that are not at
+    /// the left edge of the viewport. Stacked panes are not shifted up — the separator
+    /// row between stacked panes is the last row of the pane above, which this method
+    /// covers via `top_row`, so the junction glyphs at the ends of a stack separator
+    /// resolve to `├`/`┤` (a vertical border passing through the cell).
+    pub fn add_pane_tiles(&mut self, pane_id: PaneId, geom: PaneGeom, border_style: BorderStyle) {
+        let cols = geom.cols.as_usize();
+        let rows = geom.rows.as_usize();
+        if cols == 0 || rows == 0 {
+            return;
+        }
+        if !is_fully_inside_viewport(geom.x, geom.y, cols, rows, &self.viewport) {
+            return;
+        }
+        // the top border row is the pane's own first row at the top edge of the viewport,
+        // otherwise the junction row above it (the last row of the pane above in the same
+        // stack, or the shared border row for regular vertical neighbors)
+        let top_row = if geom.y <= self.viewport.y {
+            geom.y
+        } else {
+            geom.y - 1
+        };
+        let bottom_row = geom.y + rows - 1;
+        let left_col = if geom.x <= self.viewport.x {
+            geom.x
+        } else {
+            // the gap column between horizontally adjacent panes stays empty; the pane's
+            // own frame starts one column to the right of its geometry
+            geom.x + 1
+        };
+        let right_col = geom.x + cols - 1;
+        self.add_border_rect(
+            pane_id,
+            top_row,
+            bottom_row,
+            left_col,
+            right_col,
+            border_style,
+        );
+        self.title_spans.push(SharedTitleSpan {
+            row: top_row,
+            start_col: left_col,
+            end_col: right_col,
+        });
+    }
+    fn add_border_rect(
+        &mut self,
+        pane_id: PaneId,
+        top_row: usize,
+        bottom_row: usize,
+        left_col: usize,
+        right_col: usize,
+        border_style: BorderStyle,
+    ) {
         for col in left_col..=right_col {
             let top_cell = self.cells.entry((top_row, col)).or_default();
             top_cell.add_horizontal(border_style.top);
@@ -723,11 +795,6 @@ impl SharedBoundaries {
             right_cell.set_rounded(border_style.rounded_corners);
             right_cell.add_contributor(pane_id);
         }
-        self.title_spans.push(SharedTitleSpan {
-            row: top_row,
-            start_col: left_col,
-            end_col: right_col,
-        });
     }
     /// The border glyph for the cell at (row, col), resolved from the arms of the
     /// borders meeting there. Used for the left/right edge glyphs of pane title lines.

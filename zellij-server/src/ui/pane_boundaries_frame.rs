@@ -137,6 +137,10 @@ pub struct FrameParams {
     pub dimmed: bool,
     pub guest_choice_indicator: Option<GuestChoiceIndicator>,
     pub shared_title: Option<SharedTitleInfo>,
+    /// Tiles style: another member of the same pane stack is directly below this pane,
+    /// so its bottom border row is replaced by the stack separator line drawn by the
+    /// pane below (the separator carries the title of the pane it sits above).
+    pub stack_junction_below: bool,
 }
 
 /// Where and how a pane title line is drawn in the Grid pane frame style: inside the
@@ -187,6 +191,7 @@ pub struct PaneFrame {
     guest_choice_indicator: Option<GuestChoiceIndicator>,
     attention_marker: Option<FrameAttentionMarker>,
     shared_title: Option<SharedTitleInfo>,
+    stack_junction_below: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -237,6 +242,7 @@ impl PaneFrame {
             guest_choice_indicator: frame_params.guest_choice_indicator,
             attention_marker: None,
             shared_title: frame_params.shared_title,
+            stack_junction_below: frame_params.stack_junction_below,
         }
     }
     pub fn omits_title(&self) -> bool {
@@ -1515,13 +1521,43 @@ impl PaneFrame {
             if let Some(shared_title) = self.shared_title {
                 // in the Grid style the title line is drawn inside the shared top border row
                 // of the pane (between the border glyphs at the ends of the span), the rest of
-                // the border system is rendered by `SharedBoundaries`
+                // the border system is rendered by `SharedBoundaries`; in the Tiles style this
+                // is the stack separator line above the pane's own single row
                 let shared_title_line = self.render_shared_title_line(&shared_title);
                 character_chunks.push(CharacterChunk::new(
                     shared_title_line,
                     shared_title.span_start,
                     shared_title.row,
                 ));
+                if self.should_draw_pane_frames && !self.stack_junction_below {
+                    // Tiles: the pane's own single row below the separator is a plain bottom
+                    // border — the pane's title lives on the separator line above it
+                    let mut own_bottom_row = vec![];
+                    own_bottom_row.append(&mut foreground_color(
+                        self.get_corner(boundary_type::BOTTOM_LEFT),
+                        self.color,
+                    ));
+                    let mut fill = String::new();
+                    for _ in 0..self.geom.cols.saturating_sub(2) {
+                        fill.push_str(self.bottom_horizontal());
+                    }
+                    own_bottom_row.append(&mut foreground_color(&fill, self.color));
+                    own_bottom_row.append(&mut foreground_color(
+                        self.get_corner(boundary_type::BOTTOM_RIGHT),
+                        self.color,
+                    ));
+                    let y_coords_of_own_row =
+                        if self.pane_is_stacked_under && !self.should_draw_pane_frames {
+                            self.geom.y.saturating_sub(self.content_offset.bottom)
+                        } else {
+                            self.geom.y
+                        };
+                    character_chunks.push(CharacterChunk::new(
+                        own_bottom_row,
+                        self.geom.x,
+                        y_coords_of_own_row,
+                    ));
+                }
                 return Ok((character_chunks, None));
             }
             let mut one_line_title = self.render_one_line_title().with_context(err_context)?;
@@ -1546,16 +1582,35 @@ impl PaneFrame {
                 y_coords_of_title,
             ));
         } else {
+            if let Some(shared_title) = self.shared_title {
+                // Tiles: the stack separator line carrying this pane's title is drawn on the
+                // row above the pane's own frame (the last row of the pane above in the stack)
+                let shared_title_line = self.render_shared_title_line(&shared_title);
+                character_chunks.push(CharacterChunk::new(
+                    shared_title_line,
+                    shared_title.span_start,
+                    shared_title.row,
+                ));
+            }
             for row in 0..self.geom.rows {
                 if row == 0 {
                     // top row
-                    let title = self.render_title().with_context(err_context)?;
+                    let title = if self.shared_title.is_some() {
+                        // Tiles: the pane's title is drawn on the separator line above; its
+                        // own top border row is a plain horizontal run between the corners
+                        self.empty_title_line()
+                    } else {
+                        self.render_title().with_context(err_context)?
+                    };
                     let x = self.geom.x;
                     let y = self.geom.y + row;
                     character_chunks.push(CharacterChunk::new(title, x, y));
                 } else if row == self.geom.rows - 1 {
                     // bottom row
-                    if self.highlight_tooltip.is_some() && self.is_main_client {
+                    if self.stack_junction_below {
+                        // Tiles: the pane below draws the stack separator line on this row,
+                        // replacing this pane's bottom border
+                    } else if self.highlight_tooltip.is_some() && self.is_main_client {
                         let x = self.geom.x;
                         let y = self.geom.y + row;
                         character_chunks.push(CharacterChunk::new(
@@ -1725,6 +1780,7 @@ mod tests {
                 dimmed: false,
                 guest_choice_indicator: None,
                 shared_title: None,
+                stack_junction_below: false,
             },
         )
     }

@@ -47,6 +47,7 @@ pub struct PaneContentsAndUi<'a> {
     dimmed_for_clients: HashSet<ClientId>,
     live_views: Option<crate::pane_mirror::SharedLiveViews>,
     shared_title: Option<SharedTitleInfo>,
+    stack_junction_below: bool,
 }
 
 impl<'a> PaneContentsAndUi<'a> {
@@ -113,6 +114,7 @@ impl<'a> PaneContentsAndUi<'a> {
             dimmed_for_clients,
             live_views: None,
             shared_title: None,
+            stack_junction_below: false,
         }
     }
     pub fn set_stacked_render_override(&mut self, stacked: bool) {
@@ -171,6 +173,9 @@ impl<'a> PaneContentsAndUi<'a> {
     }
     pub fn set_shared_title(&mut self, shared_title: Option<SharedTitleInfo>) {
         self.shared_title = shared_title;
+    }
+    pub fn set_stack_junction_below(&mut self, stack_junction_below: bool) {
+        self.stack_junction_below = stack_junction_below;
     }
     pub fn set_stack_list_entry(
         &mut self,
@@ -460,6 +465,7 @@ impl<'a> PaneContentsAndUi<'a> {
                 dimmed: frame_is_dimmed,
                 guest_choice_indicator,
                 shared_title: self.shared_title,
+                stack_junction_below: self.stack_junction_below,
             }
         } else {
             FrameParams {
@@ -495,6 +501,7 @@ impl<'a> PaneContentsAndUi<'a> {
                 dimmed: frame_is_dimmed,
                 guest_choice_indicator,
                 shared_title: self.shared_title,
+                stack_junction_below: self.stack_junction_below,
             }
         };
 
