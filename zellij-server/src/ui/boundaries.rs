@@ -1182,9 +1182,79 @@ impl Boundaries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zellij_utils::pane_size::Dimension;
 
     fn symbol(boundary_type: BoundaryType, line_style: LineStyle) -> BoundarySymbol {
         BoundarySymbol::new(boundary_type).line_style(line_style)
+    }
+
+    /// Builds a Grid border system from `(pane id, geometry, stacked_under,
+    /// content_offset_bottom, title_on_own_row)` tuples and renders it into a character
+    /// grid of the whole display area (absolute rows, so a viewport shrunk by bar rows
+    /// keeps its reserved rows visible as empty).
+    fn grid_rows(
+        panes: &[(PaneId, PaneGeom, bool, usize, bool)],
+        viewport: Viewport,
+    ) -> Vec<String> {
+        let mut grid = SharedBoundaries::new(viewport, LineStyle::Single);
+        for (pane_id, geom, stacked_under, content_offset_bottom, title_on_own_row) in panes {
+            grid.add_pane(
+                *pane_id,
+                *geom,
+                BorderStyle::default(),
+                *stacked_under,
+                *content_offset_bottom,
+                *title_on_own_row,
+            );
+        }
+        let pane_colors: HashMap<PaneId, Option<(PaletteColor, usize)>> = HashMap::new();
+        let chunks = grid.render(&pane_colors);
+        let mut screen: Vec<Vec<char>> = vec![vec![' '; viewport.cols]; viewport.y + viewport.rows];
+        for chunk in &chunks {
+            let text: String = chunk
+                .terminal_characters
+                .iter()
+                .map(|c| c.text().into_owned())
+                .collect();
+            for (i, ch) in text.chars().enumerate() {
+                let x = chunk.x + i;
+                if x < viewport.cols && chunk.y < screen.len() {
+                    screen[chunk.y][x] = ch;
+                }
+            }
+        }
+        screen
+            .into_iter()
+            .map(|row| row.into_iter().collect())
+            .collect()
+    }
+
+    /// The same, for the Tiles border oracle (`SharedBoundaries::add_pane_tiles`).
+    fn tiles_rows(panes: &[(PaneId, PaneGeom)], viewport: Viewport) -> Vec<String> {
+        let mut grid = SharedBoundaries::new(viewport, LineStyle::Single);
+        for (pane_id, geom) in panes {
+            grid.add_pane_tiles(*pane_id, *geom, BorderStyle::default());
+        }
+        let pane_colors: HashMap<PaneId, Option<(PaletteColor, usize)>> = HashMap::new();
+        let chunks = grid.render(&pane_colors);
+        let mut screen: Vec<Vec<char>> = vec![vec![' '; viewport.cols]; viewport.y + viewport.rows];
+        for chunk in &chunks {
+            let text: String = chunk
+                .terminal_characters
+                .iter()
+                .map(|c| c.text().into_owned())
+                .collect();
+            for (i, ch) in text.chars().enumerate() {
+                let x = chunk.x + i;
+                if x < viewport.cols && chunk.y < screen.len() {
+                    screen[chunk.y][x] = ch;
+                }
+            }
+        }
+        screen
+            .into_iter()
+            .map(|row| row.into_iter().collect())
+            .collect()
     }
 
     #[test]
@@ -1230,5 +1300,270 @@ mod tests {
         )
         .unwrap();
         assert_eq!(combined.glyph(LineStyle::Single), "┳");
+    }
+
+    /// stacktest-layout shape: a two-member stack in the left column (flexible member A
+    /// with a collapsed one-liner B under it) next to a single pane R, inside a viewport
+    /// shrunk by the tab-bar row. With the stack collapsed, B is rendered one row above
+    /// its geometry, but the outer frame of the stack stays at the bottom of its geometry.
+    #[test]
+    fn grid_collapsed_stack_keeps_the_outer_frame_at_the_geometry_bottom() {
+        let viewport = Viewport {
+            x: 0,
+            y: 1,
+            rows: 28,
+            cols: 100,
+        };
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 1,
+            rows: Dimension::fixed(27),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 0,
+            y: 28,
+            rows: Dimension::fixed(1),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let geom_r = PaneGeom {
+            x: 50,
+            y: 1,
+            rows: Dimension::fixed(28),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let rows = grid_rows(
+            &[
+                (PaneId::Terminal(1), geom_a, false, 1, false),
+                (PaneId::Terminal(2), geom_b, true, 1, false),
+                (PaneId::Terminal(3), geom_r, false, 1, false),
+            ],
+            viewport,
+        );
+        for row in &rows {
+            println!("{}", row);
+        }
+        // the reserved tab-bar row above the viewport stays empty
+        assert_eq!(rows[0].trim(), "");
+        // outer frame of the whole tiled area
+        assert_eq!(rows[1].chars().next(), Some('┌'));
+        assert_eq!(rows[1].chars().nth(49), Some('┬'));
+        assert_eq!(rows[1].chars().nth(99), Some('┐'));
+        // the separator row carrying B's title (B's visual row 27) ends in junction
+        // glyphs, not corners: the vertical borders pass through it
+        assert_eq!(rows[27].chars().next(), Some('├'));
+        assert_eq!(rows[27].chars().nth(49), Some('┤'));
+        // the stack's bottom frame lives at the bottom of B's geometry (row 28), shared
+        // with the right pane's bottom frame through a ┴ junction
+        assert_eq!(rows[28].chars().next(), Some('└'));
+        assert_eq!(rows[28].chars().nth(10), Some('─'));
+        assert_eq!(rows[28].chars().nth(49), Some('┴'));
+        assert_eq!(rows[28].chars().nth(99), Some('┘'));
+        // the left border runs unbroken from the top corner to the separator junction
+        for row in 2..27 {
+            assert_eq!(rows[row].chars().next(), Some('│'), "row {}", row);
+        }
+    }
+
+    /// The same stack with its bottom member opened: A is now a one-liner at the top
+    /// edge of the viewport (its title on its own single row) and B is flexible below
+    /// it. The shared border row above B would collide with A's title, so B's title
+    /// moves to B's own first row (`title_on_own_row`) and the stack keeps its outer
+    /// frame at the bottom of B's geometry.
+    #[test]
+    fn grid_stack_with_open_bottom_member_moves_the_lower_title_to_its_own_row() {
+        let viewport = Viewport {
+            x: 0,
+            y: 1,
+            rows: 28,
+            cols: 50,
+        };
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 1,
+            rows: Dimension::fixed(1),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 0,
+            y: 2,
+            rows: Dimension::fixed(27),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let rows = grid_rows(
+            &[
+                (PaneId::Terminal(1), geom_a, false, 1, false),
+                (PaneId::Terminal(2), geom_b, false, 1, true),
+            ],
+            viewport,
+        );
+        for row in &rows {
+            println!("{}", row);
+        }
+        assert_eq!(rows[0].trim(), ""); // reserved tab-bar row
+                                        // A's single line at the top edge of the viewport carries its own title
+        assert_eq!(rows[1].chars().next(), Some('┌'));
+        assert_eq!(rows[1].chars().nth(49), Some('┐'));
+        // B's title row is its own first row (row 2), with separator junctions at the
+        // ends instead of the shared border row above it colliding with A's title
+        assert_eq!(rows[2].chars().next(), Some('├'));
+        assert_eq!(rows[2].chars().nth(49), Some('┤'));
+        // the stack's bottom frame at the bottom of B's geometry (row 28)
+        assert_eq!(rows[28].chars().next(), Some('└'));
+        assert_eq!(rows[28].chars().nth(10), Some('─'));
+        assert_eq!(rows[28].chars().nth(49), Some('┘'));
+        // the left border runs unbroken between the corners
+        for row in 3..28 {
+            assert_eq!(rows[row].chars().next(), Some('│'), "row {}", row);
+        }
+    }
+
+    /// A one-liner stacked under a flexible pane whose geometry reaches into the
+    /// reserved bar rows below the viewport: its visual rectangle is clamped to the
+    /// viewport instead of being dropped by an early return, so the stack keeps a
+    /// bottom frame even when its member overflows the grid viewport by one row.
+    #[test]
+    fn grid_stacked_member_overflowing_the_viewport_bottom_is_clamped_not_dropped() {
+        let viewport = Viewport {
+            x: 0,
+            y: 1,
+            rows: 27,
+            cols: 50,
+        }; // rows 1..27, the status-bar row (28) is reserved below
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 1,
+            rows: Dimension::fixed(26),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 0,
+            y: 28,
+            rows: Dimension::fixed(1),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        }; // geometry row 28 is past the viewport bottom (row 27)
+        let rows = grid_rows(
+            &[
+                (PaneId::Terminal(1), geom_a, false, 1, false),
+                (PaneId::Terminal(2), geom_b, true, 1, false),
+            ],
+            viewport,
+        );
+        for row in &rows {
+            println!("{}", row);
+        }
+        assert_eq!(rows[0].trim(), ""); // reserved tab-bar row
+                                        // A's frame: top edge at the viewport top, bottom border at row 26
+        assert_eq!(rows[1].chars().next(), Some('┌'));
+        assert_eq!(rows[1].chars().nth(49), Some('┐'));
+        for row in 2..26 {
+            assert_eq!(rows[row].chars().next(), Some('│'), "row {}", row);
+        }
+        // B's visual rectangle (title row and clamped bottom edge) both live on the
+        // last viewport row (27): the member still contributes border cells there; the
+        // middle of that row is covered by B's title span, so only the frame corners
+        // and the right-edge junction are rendered
+        assert_eq!(rows[27].chars().next(), Some('└'));
+        assert_eq!(rows[27].chars().nth(49), Some('┘'));
+        // nothing leaks into the reserved status-bar row below the viewport
+        // (row 28 of the screen is the first row past the viewport)
+        assert_eq!(rows.len(), 28);
+    }
+
+    /// Tiles stack separator oracle, collapsed stack: the separator row above the
+    /// one-liner member is a junction row (├ ┤) and the outer frame stays at the bottom
+    /// of the member's geometry.
+    #[test]
+    fn tiles_collapsed_stack_has_a_separator_row_and_the_frame_at_the_geometry_bottom() {
+        let viewport = Viewport {
+            x: 0,
+            y: 0,
+            rows: 28,
+            cols: 50,
+        };
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 0,
+            rows: Dimension::fixed(27),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 0,
+            y: 27,
+            rows: Dimension::fixed(1),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let rows = tiles_rows(
+            &[(PaneId::Terminal(1), geom_a), (PaneId::Terminal(2), geom_b)],
+            viewport,
+        );
+        for row in &rows {
+            println!("{}", row);
+        }
+        assert_eq!(rows[0].chars().next(), Some('┌'));
+        assert_eq!(rows[0].chars().nth(49), Some('┐'));
+        // the separator row (row 26: bottom of A overlapping the top of B) ends in
+        // junction glyphs
+        assert_eq!(rows[26].chars().next(), Some('├'));
+        assert_eq!(rows[26].chars().nth(49), Some('┤'));
+        // outer frame at the bottom of B's geometry
+        assert_eq!(rows[27].chars().next(), Some('└'));
+        assert_eq!(rows[27].chars().nth(49), Some('┘'));
+        for row in 1..26 {
+            assert_eq!(rows[row].chars().next(), Some('│'), "row {}", row);
+        }
+    }
+
+    /// Tiles stack separator oracle, bottom member opened: the one-liner above keeps
+    /// its own single frame row at the top edge of the viewport and the flexible member
+    /// below gets its border rectangle starting at the row above it (the separator
+    /// oracle row), with the outer frame at the bottom of its geometry.
+    #[test]
+    fn tiles_stack_with_open_bottom_member_keeps_both_frame_rows() {
+        let viewport = Viewport {
+            x: 0,
+            y: 0,
+            rows: 28,
+            cols: 50,
+        };
+        let geom_a = PaneGeom {
+            x: 0,
+            y: 0,
+            rows: Dimension::fixed(1),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let geom_b = PaneGeom {
+            x: 0,
+            y: 1,
+            rows: Dimension::fixed(27),
+            cols: Dimension::fixed(50),
+            ..Default::default()
+        };
+        let rows = tiles_rows(
+            &[(PaneId::Terminal(1), geom_a), (PaneId::Terminal(2), geom_b)],
+            viewport,
+        );
+        for row in &rows {
+            println!("{}", row);
+        }
+        // A's single frame row at the top edge
+        assert_eq!(rows[0].chars().next(), Some('┌'));
+        assert_eq!(rows[0].chars().nth(49), Some('┐'));
+        // B's rectangle starts at the separator oracle row above it (row 0 overlaps A's
+        // single row) and its vertical borders run down to the outer frame at row 27
+        assert_eq!(rows[13].chars().next(), Some('│'));
+        assert_eq!(rows[13].chars().nth(49), Some('│'));
+        assert_eq!(rows[27].chars().next(), Some('└'));
+        assert_eq!(rows[27].chars().nth(49), Some('┘'));
     }
 }
