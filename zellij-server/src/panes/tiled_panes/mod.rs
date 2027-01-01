@@ -684,6 +684,88 @@ impl TiledPanes {
         }
         viewport
     }
+    /// Grid style: the set of stack members whose title is drawn on their own first
+    /// row instead of the shared top border row above them. The title normally lives
+    /// inside that shared border row, but when the row already carries the title of
+    /// the one-liner member directly above it (a one-liner at the top edge of the
+    /// viewport renders its title on its own single row), the member below moves its
+    /// title to its own first row and reserves a content row for it. Computed with
+    /// full stack context, because `SharedBoundaries::add_pane` sees one pane at a time.
+    fn grid_title_rows_on_own_row(&self) -> HashSet<PaneId> {
+        if !self.pane_frame_style.draws_grid() {
+            return HashSet::new();
+        }
+        let multi_member_stack_ids = self.multi_member_stack_ids();
+        let grid_viewport_for_titles = self.border_system_viewport();
+        let mut stack_members: HashMap<(usize, usize), Vec<(PaneId, PaneGeom)>> = HashMap::new();
+        for (pane_id, pane) in self.panes.iter() {
+            if self.panes_to_hide.contains(pane_id) || pane.borderless() {
+                continue;
+            }
+            let geom = pane.current_geom();
+            if let Some(stack_id) = geom.stacked {
+                if multi_member_stack_ids.contains(&stack_id) {
+                    stack_members
+                        .entry((stack_id, geom.x))
+                        .or_default()
+                        .push((*pane_id, geom));
+                }
+            }
+        }
+        let mut title_rows_on_own_row = HashSet::new();
+        for ((_stack_id, _column_x), mut members) in stack_members {
+            // walk the stack column top to bottom, keeping the title row of the member
+            // directly above so that a pushed title does not collide with it; members
+            // below the flexible pane of the stack are rendered one row above their
+            // geometry (their content offset is absorbed by the flexible pane)
+            members.sort_by_key(|(_pane_id, geom)| geom.y);
+            let mut seen_flexible_pane = false;
+            // (pane id, geometry bottom row, title row) of the member directly above
+            let mut above: Option<(PaneId, usize, usize)> = None;
+            for (pane_id, geom) in &members {
+                let is_flexible = !geom.rows.is_fixed();
+                let is_stacked_under = seen_flexible_pane && !is_flexible;
+                let title_row = if is_stacked_under {
+                    // its title lives on the visual row one above its geometry, no
+                    // collision with the member above to resolve
+                    geom.y.saturating_sub(1).max(grid_viewport_for_titles.y)
+                } else if geom.y <= grid_viewport_for_titles.y {
+                    // at the top edge of the viewport: the title lives on the pane's own
+                    // first row (the outer frame row)
+                    geom.y
+                } else {
+                    // the title would live inside the shared border row above the pane;
+                    // move it to the pane's own first row when that row already carries
+                    // the title of the one-liner member directly above it
+                    let shared_border_row_above = geom.y - 1;
+                    let pushed_by_one_liner_above = match above {
+                        Some((above_id, above_bottom, above_title_row)) => {
+                            // the member directly above ends on this pane's shared border
+                            // row and carries its title there
+                            above_bottom == shared_border_row_above
+                                && above_title_row == shared_border_row_above
+                                && self
+                                    .panes
+                                    .get(&above_id)
+                                    .is_some_and(|q| q.current_geom().rows.is_fixed())
+                        },
+                        None => false,
+                    };
+                    if pushed_by_one_liner_above {
+                        title_rows_on_own_row.insert(*pane_id);
+                    }
+                    if pushed_by_one_liner_above {
+                        geom.y
+                    } else {
+                        shared_border_row_above
+                    }
+                };
+                seen_flexible_pane |= is_flexible;
+                above = Some((*pane_id, geom.y + geom.rows.as_usize() - 1, title_row));
+            }
+        }
+        title_rows_on_own_row
+    }
     fn multi_member_stack_ids(&self) -> HashSet<usize> {
         let mut counts = HashMap::new();
         for (id, pane) in &self.panes {
@@ -722,6 +804,7 @@ impl TiledPanes {
                 .unwrap_or_else(|| Default::default())
         };
         let multi_member_stack_ids = self.multi_member_stack_ids();
+        let grid_title_rows_on_own_row = self.grid_title_rows_on_own_row();
         let reserved_top_rows = if self.fullscreen_is_active.is_some() {
             HashMap::new()
         } else {
@@ -763,8 +846,16 @@ impl TiledPanes {
                     let position_and_size = pane.current_geom();
                     let is_at_top_edge = position_and_size.y <= pane_viewport.y;
                     let is_at_left_edge = position_and_size.x <= pane_viewport.x;
+                    // a stack member whose title was moved to its own first row reserves
+                    // that row for the title, like a pane at the top edge of the viewport
+                    let title_on_own_row = grid_title_rows_on_own_row.contains(&pane.pid());
                     pane.set_content_offset(Offset {
-                        top: reserved_rows + if is_at_top_edge { 1 } else { 0 },
+                        top: reserved_rows
+                            + if is_at_top_edge || title_on_own_row {
+                                1
+                            } else {
+                                0
+                            },
                         bottom: 1,
                         left: if is_at_left_edge { 1 } else { 0 },
                         right: 1,
@@ -820,8 +911,15 @@ impl TiledPanes {
                 let position_and_size = pane.current_geom();
                 let is_at_top_edge = position_and_size.y <= pane_viewport.y;
                 let is_at_left_edge = position_and_size.x <= pane_viewport.x;
+                // a stack member whose title was moved to its own first row reserves
+                // that row for the title, like a pane at the top edge of the viewport
+                let title_on_own_row = grid_title_rows_on_own_row.contains(&pane.pid());
                 pane.set_content_offset(Offset {
-                    top: if is_at_top_edge { 1 } else { 0 },
+                    top: if is_at_top_edge || title_on_own_row {
+                        1
+                    } else {
+                        0
+                    },
                     bottom: 1,
                     left: if is_at_left_edge { 1 } else { 0 },
                     right: 1,
@@ -1390,6 +1488,7 @@ impl TiledPanes {
         // in the Grid style the borders between panes (and the outer frame of the tiled
         // area) are drawn by a single shared grid of border characters; pane titles are
         // drawn inside the top border row of each pane
+        let grid_title_rows_on_own_row = self.grid_title_rows_on_own_row();
         let grid_border = if self.pane_frame_style.draws_grid() {
             // the tab-bar / status-bar plugin panes occupy their own rows at the edges of the
             // display area; the shared border grid must not draw over them, so its viewport is shrunk
@@ -1426,6 +1525,7 @@ impl TiledPanes {
                         .apply_to(self.style.border_style),
                     stacked_pane_ids_under_flexible_pane.contains(pane_id),
                     pane.get_content_offset().bottom,
+                    grid_title_rows_on_own_row.contains(pane_id),
                 );
             }
             Some(grid)
@@ -1676,10 +1776,15 @@ impl TiledPanes {
                         };
                         let viewport = *self.viewport.borrow();
                         // the title is drawn inside the shared top border row: the pane's
-                        // own first row if it is at the top edge of the viewport (or is a
-                        // one-liner under a flexible pane), the shared border row above
+                        // own first row if it is at the top edge of the viewport, is a
+                        // one-liner under a flexible pane, or its title was moved to its own
+                        // row because the shared border row above carries the title of the
+                        // one-liner member directly above it; the shared border row above
                         // otherwise
-                        let title_row = if pane_is_stacked_under || visual_y <= viewport.y {
+                        let title_row = if pane_is_stacked_under
+                            || visual_y <= viewport.y
+                            || grid_title_rows_on_own_row.contains(&pane.pid())
+                        {
                             visual_y
                         } else {
                             visual_y - 1

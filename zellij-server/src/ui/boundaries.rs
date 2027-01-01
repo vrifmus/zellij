@@ -657,7 +657,14 @@ impl SharedBoundaries {
     ///
     /// `stacked_under` panes (one-liner panes under a flexible pane in a stack) are
     /// rendered one row above their geometry (their content offset is absorbed by the
-    /// flexible pane above), so their whole border rectangle is shifted up accordingly.
+    /// flexible pane above), so their border rectangle starts at the visual row; its
+    /// bottom edge stays at the bottom of their geometry, where the outer frame of the
+    /// stack (or the shared border with the pane below it) lives.
+    ///
+    /// `title_on_own_row` marks a stack member whose title is drawn on its own first
+    /// row instead of the shared border row above it: that happens when the shared
+    /// border row above already carries the title of the one-liner member directly
+    /// above it at the top edge of the viewport (see `TiledPanes::set_pane_frames`).
     pub fn add_pane(
         &mut self,
         pane_id: PaneId,
@@ -665,6 +672,7 @@ impl SharedBoundaries {
         border_style: BorderStyle,
         stacked_under: bool,
         content_offset_bottom: usize,
+        title_on_own_row: bool,
     ) {
         let cols = geom.cols.as_usize();
         let rows = geom.rows.as_usize();
@@ -674,7 +682,7 @@ impl SharedBoundaries {
         // panes outside the grid viewport contribute no borders, as in `Boundaries`;
         // otherwise hidden panes or panes shifted by a stack would leak border cells into
         // the reserved bar rows above/below the viewport
-        if !is_fully_inside_viewport(geom.x, geom.y, cols, rows, &self.viewport) {
+        if geom.x < self.viewport.x || geom.x + cols > self.viewport.x + self.viewport.cols {
             return;
         }
         let visual_y = if stacked_under {
@@ -687,13 +695,34 @@ impl SharedBoundaries {
         };
         // the top border row carries the pane title: for panes at the top edge of the
         // viewport it is the outer frame row (the pane's own first row), for other panes
-        // it is the shared border row above them (the last row of the pane above)
-        let top_row = if stacked_under || visual_y <= self.viewport.y {
+        // it is the shared border row above them (the last row of the pane above); stack
+        // members moved to their own title row use it even away from the top edge
+        let top_row = if stacked_under || title_on_own_row || visual_y <= self.viewport.y {
             visual_y
         } else {
             visual_y - 1
         };
-        let bottom_row = visual_y + rows - 1;
+        // a one-liner stacked under a flexible pane is rendered one row above its
+        // geometry, but the bottom edge of the stack stays at the bottom of its
+        // geometry: that row carries the outer frame (or the shared border with the
+        // pane below), so the border rectangle spans from the visual title row down to
+        // the geometry bottom. Its geometry may reach into the reserved bar rows below
+        // the viewport while the visual rectangle is still inside, hence the clamp
+        // instead of an early return for such panes.
+        let bottom_row = if stacked_under {
+            (geom.y + rows - 1).min(self.viewport.y + self.viewport.rows - 1)
+        } else {
+            visual_y + rows - 1
+        };
+        // vertical containment is checked against the effective border rectangle: for
+        // panes rendered in place it equals their geometry, for stacked-under one-liners
+        // it is the shifted rectangle clamped to the viewport
+        if geom.y < self.viewport.y
+            || top_row > bottom_row
+            || bottom_row > self.viewport.y + self.viewport.rows - 1
+        {
+            return;
+        }
         // the left border column is the outer frame column for panes at the left edge of
         // the viewport, otherwise the shared border column to the left of the pane (the
         // last column reserved by the pane on the left)

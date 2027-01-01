@@ -2144,7 +2144,7 @@ mod tests {
 
         let mut grid = SharedBoundaries::new(viewport, LineStyle::Single);
         for (pane_id, geom, _title, _scroll) in panes {
-            grid.add_pane(*pane_id, *geom, border_style, false, 1);
+            grid.add_pane(*pane_id, *geom, border_style, false, 1, false);
         }
         let pane_colors: HashMap<PaneId, Option<(PaletteColor, usize)>> = HashMap::new();
         let grid_chunks = grid.render(&pane_colors);
